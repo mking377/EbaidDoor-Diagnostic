@@ -1,0 +1,77 @@
+# Secrets and environment
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.worker-secrets.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Cloudflare local state
+.wrangler/
+**/.wrangler/
+
+# Python environments and caches
+.venv/
+.venv-*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Node dependencies and build output
+node_modules/
+.next/
+.open-next/
+.turbo/
+coverage/
+
+# Local databases and backups
+data/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs and temporary files
+*.log
+*.tmp
+.DS_Store
+
+# Test reports and tool caches
+**/.ruff_cache/
+**/.cache/
+**/playwright-report/
+**/test-results/
+
+# Old sensitive source backups
+ebaiddor-worker/src/imagekit_test_entry.py.before-secret-fix-*
+
+# Nested Python environments
+**/.venv/
+**/.venv-*/
+
+# Frontend source backups
+frontend/**/*.backup-*
+
+# ImageKit test credentials
+ebaiddor-worker/.imagekit-test-token
+
+# Historical source and configuration backups
+**/*.before-*
+**/*.backup-*
+**/*.bak
+**/*.bak_*
+**/*.tsbuildinfo
+
+# Historical gitignore copies
+**/.gitignore.before-*
+
+# Incompatible Python 3.14 WASM artifact
+ebaiddor-worker/python_modules/pydantic_core/_pydantic_core.cpython-314-wasm32-emscripten.so
+
+# Exclude incompatible Python 3.14 WASM binaries
+**/*cpython-314-wasm32-emscripten.so

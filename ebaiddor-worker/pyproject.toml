@@ -1,0 +1,24 @@
+[project]
+name = "ebaiddor-worker"
+version = "1.0.0"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi",
+    "sqlalchemy",
+    "alembic",
+    "pydantic",
+    "pydantic-settings",
+    "PyJWT",
+    "pwdlib[argon2]",
+    "email-validator",
+    "python-multipart",
+    "httpx",
+    "Pillow",
+    "pg8000",
+]
+
+[dependency-groups]
+dev = [
+    "workers-py",
+    "workers-runtime-sdk",
+]

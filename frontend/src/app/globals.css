@@ -1,0 +1,391 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --background: #e9e4da;
+  --surface: #f7f3ea;
+  --foreground: #242522;
+  --muted: #77746c;
+  --primary: #292d2b;
+  --primary-hover: #414944;
+  --primary-foreground: #fffaf0;
+  --accent: #a66b48;
+  --terracotta: #874d39;
+  --sage: #85877b;
+  --brass: #b08a58;
+  --border: #d4cabb;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #191c1b;
+  --surface: #252927;
+  --foreground: #f2ede3;
+  --muted: #b6b0a5;
+  --primary: #c2a47b;
+  --primary-hover: #465049;
+  --primary-foreground: #f8f3e9;
+  --accent: #d09468;
+  --terracotta: #bd7959;
+  --sage: #96988b;
+  --brass: #c4a16c;
+  --border: #414640;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-accent: var(--accent);
+  --font-sans: Arial, Helvetica, sans-serif;
+}
+
+.dark .bg-primary {
+  background-color: #343a36;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  overflow-x: clip;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+  overflow-x: clip;
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+}
+
+@layer base {
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+}
+
+img {
+  max-width: 100%;
+}
+
+::selection {
+  background: var(--brass);
+  color: #242522;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* عبيد للتجارة product detail motion */
+@keyframes ebaid-detail-enter {
+  from { opacity: 0; transform: translateY(22px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ebaid-image-enter {
+  from { opacity: 0; transform: scale(.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.product-detail-enter {
+  animation: ebaid-detail-enter .7s cubic-bezier(.2,.7,.2,1) both;
+}
+
+.product-detail-delay-1 { animation-delay: .12s; }
+.product-detail-delay-2 { animation-delay: .24s; }
+.product-detail-delay-3 { animation-delay: .36s; }
+
+.product-gallery-enter {
+  animation: ebaid-image-enter .9s cubic-bezier(.2,.7,.2,1) both;
+}
+
+@keyframes ebaiddor-menu-enter {
+  from { opacity: 0; transform: translateY(-12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.ebaiddor-menu-enter {
+  transform-origin: top center;
+  animation: ebaiddor-menu-enter .59s cubic-bezier(.2,.7,.2,1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .product-detail-enter,
+  .product-gallery-enter,
+  .ebaiddor-menu-enter {
+    animation: none !important;
+  }
+}
+
+
+
+/* عبيد للتجارة premium feedback system */
+.ebaiddor-toast-stack {
+  position: fixed;
+  z-index: 150;
+  top: max(18px, env(safe-area-inset-top));
+  inset-inline-start: 18px;
+  display: grid;
+  gap: 12px;
+  width: min(410px, calc(100vw - 36px));
+  pointer-events: none;
+}
+
+.ebaiddor-toast {
+  --feedback-color: var(--brass);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  overflow: hidden;
+  padding: 16px 17px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--feedback-color);
+  border-radius: 15px;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 16px 45px rgb(20 20 18 / 16%);
+  pointer-events: auto;
+  animation: ebaiddor-toast-enter .38s cubic-bezier(.2,.75,.25,1) both;
+}
+
+.ebaiddor-toast-success { --feedback-color: #729276; }
+.ebaiddor-toast-error { --feedback-color: #b75e51; }
+.ebaiddor-toast-warning { --feedback-color: #bd9250; }
+.ebaiddor-toast-info { --feedback-color: var(--brass); }
+
+.ebaiddor-toast-icon {
+  display: grid;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--feedback-color) 45%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--feedback-color) 13%, transparent);
+  color: var(--feedback-color);
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.ebaiddor-toast-label {
+  margin: 0 0 3px;
+  color: var(--feedback-color);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: .04em;
+}
+
+.ebaiddor-toast-message {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.ebaiddor-toast-close {
+  align-self: flex-start;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.ebaiddor-modal-backdrop {
+  position: fixed;
+  z-index: 160;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(12 14 13 / 65%);
+  backdrop-filter: blur(7px);
+  animation: ebaiddor-fade-in .2s ease both;
+}
+
+.ebaiddor-confirm-modal {
+  position: relative;
+  width: min(440px, 100%);
+  padding: 32px 27px 25px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--brass) 50%, var(--border));
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--foreground);
+  text-align: center;
+  box-shadow: 0 25px 90px rgb(0 0 0 / 32%);
+  animation: ebaiddor-modal-enter .3s cubic-bezier(.2,.75,.25,1) both;
+}
+
+.ebaiddor-confirm-modal::before {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--brass), var(--accent), transparent);
+  content: "";
+}
+
+.ebaiddor-confirm-emblem {
+  display: grid;
+  width: 53px;
+  height: 53px;
+  margin: 0 auto 13px;
+  place-items: center;
+  border: 1px solid var(--brass);
+  border-radius: 50%;
+  color: var(--brass);
+  font-family: Georgia, serif;
+  font-size: 27px;
+  font-style: italic;
+}
+
+.ebaiddor-confirm-eyebrow {
+  margin: 0 0 8px;
+  color: var(--brass);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: .16em;
+}
+
+.ebaiddor-confirm-modal h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 900;
+}
+
+.ebaiddor-confirm-modal > p:not(.ebaiddor-confirm-eyebrow) {
+  margin: 12px 0 24px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+
+.ebaiddor-confirm-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.ebaiddor-confirm-actions button {
+  flex: 1;
+  min-height: 46px;
+  padding: 10px 15px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 800;
+  transition: transform .2s ease, opacity .2s ease, background .2s ease;
+}
+
+.ebaiddor-confirm-actions button:active { transform: scale(.97); }
+
+.ebaiddor-confirm-cancel {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+}
+
+.ebaiddor-confirm-accept {
+  border: 1px solid var(--brass);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ebaiddor-confirm-accept.is-danger {
+  border-color: #a94e43;
+  background: #963f36;
+  color: white;
+}
+
+@keyframes ebaiddor-toast-enter {
+  from { opacity: 0; transform: translateX(-18px) translateY(-8px); }
+  to { opacity: 1; transform: translateX(0) translateY(0); }
+}
+
+@keyframes ebaiddor-modal-enter {
+  from { opacity: 0; transform: translateY(14px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ebaiddor-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 480px) {
+  .ebaiddor-toast-stack {
+    inset-inline: 12px;
+    width: auto;
+  }
+  .ebaiddor-confirm-modal { padding: 27px 19px 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ebaiddor-toast,
+  .ebaiddor-confirm-modal,
+  .ebaiddor-modal-backdrop {
+    animation: none !important;
+  }
+}
+
+
+/* EbaidDoor loading skeleton */
+.ebaiddor-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--muted) 13%, var(--surface));
+}
+
+.ebaiddor-skeleton::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--surface) 72%, white),
+    transparent
+  );
+  animation: ebaiddor-skeleton-shimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes ebaiddor-skeleton-shimmer {
+  100% { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ebaiddor-skeleton::after {
+    animation: none;
+  }
+}

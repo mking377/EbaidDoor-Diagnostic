@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ebaiddor-imagekit-test",
+  "main": "src/imagekit_test_entry.py",
+  "compatibility_date": "2026-12-15",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "python_workers"
+  ],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  }
+}
