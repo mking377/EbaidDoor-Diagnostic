@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
-import { connection } from "next/server";
 import { buildProductPath } from "@/lib/product-url";
+
+export const dynamic = "force-static";
 
 type Product = {
   id: number;
@@ -40,7 +41,7 @@ function getSiteUrl(): URL | null {
 
 async function fetchSitemapData(api: string): Promise<SitemapData> {
   const response = await fetch(`${api}/products/sitemap-data`, {
-    cache: "no-store",
+    cache: "force-cache",
   });
 
   if (!response.ok) {
@@ -61,12 +62,11 @@ async function fetchSitemapData(api: string): Promise<SitemapData> {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  await connection();
-
   const siteUrl = getSiteUrl();
   const backend = process.env.BACKEND_URL?.replace(/\/+$/, "");
 
-  if (!siteUrl || !backend) return [];
+  if (!siteUrl) throw new Error("Invalid or missing SITE_URL");
+  if (!backend) throw new Error("Missing BACKEND_URL");
 
   try {
     const { products, categories } = await fetchSitemapData(backend);
@@ -101,7 +101,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     return entries;
   } catch (error) {
-    console.error("Failed to generate sitemap:", error);
-    return [];
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("Failed to generate sitemap:", message, error);
+    throw error;
   }
 }
