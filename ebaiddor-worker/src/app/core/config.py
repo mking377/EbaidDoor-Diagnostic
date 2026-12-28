@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     media_root: Path = PROJECT_ROOT / "data" / "uploads"
     media_url_prefix: str = "/media"
     max_image_size_mb: int = 1
+    max_image_upload_size_mb: int = 10
     imagekit_url_endpoint: str = "https://ik.imagekit.io/c9iqplurd"
     imagekit_private_key: str | None = None
 

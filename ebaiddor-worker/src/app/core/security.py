@@ -18,11 +18,12 @@ def verify_password(password: str, password_hash: str) -> bool:
     return password_hasher.verify(password, password_hash)
 
 
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: int, roles: list[str]) -> str:
     now = datetime.now(UTC)
 
     payload = {
         "sub": str(user_id),
+        "roles": roles,
         "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_minutes),

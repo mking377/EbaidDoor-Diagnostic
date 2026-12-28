@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.routes.auth import AuthenticatedUser
 from app.api.routes.categories import require_admin
 from app.db.models import InventoryMovement, Product, ProductVariant, User
 from app.db.session import get_db
@@ -71,7 +72,7 @@ def create_variant(
     product_id: int,
     data: ProductVariantCreate,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: AuthenticatedUser = Depends(require_admin),
 ):
     product = get_product_or_404(db, product_id)
 
@@ -163,7 +164,7 @@ def update_variant(
     variant_id: int,
     data: ProductVariantUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     get_product_or_404(db, product_id)
     variant = get_variant_or_404(db, product_id, variant_id)
@@ -222,7 +223,7 @@ def delete_variant(
     product_id: int,
     variant_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     get_product_or_404(db, product_id)
     variant = get_variant_or_404(db, product_id, variant_id)

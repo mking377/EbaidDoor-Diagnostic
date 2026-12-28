@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.routes.auth import get_current_user
+from app.api.routes.auth import AuthenticatedUser, get_current_user
 from app.db.models import CartItem, Product, ProductVariant, User
 from app.db.session import get_db
 from app.schemas import (
@@ -102,7 +102,7 @@ def get_cart_response(db: Session, user_id: int):
 @router.get("", response_model=CartResponse)
 def get_cart(
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     return get_cart_response(db, user.id)
 
@@ -138,7 +138,7 @@ def add_cart_item(
 def add_item(
     data: CartItemCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
         add_cart_item(
@@ -157,7 +157,7 @@ def update_item(
     item_id: int,
     data: CartItemUpdate,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     item = db.scalar(
         select(CartItem).where(
@@ -177,7 +177,7 @@ def update_item(
 def remove_item(
     item_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     item = db.scalar(
         select(CartItem).where(
@@ -197,7 +197,7 @@ def remove_item(
 def merge_guest_cart(
     data: CartMergeRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
         for entry in data.items:

@@ -25,6 +25,7 @@
     "enabled": true
   },
   "vars": {
-    "BACKEND_URL": "https://ebaiddor-worker.ebaiddoor.workers.dev"
+    "BACKEND_URL": "https://ebaiddor-worker.ebaiddoor.workers.dev",
+    "SITE_URL": "https://frontend.ebaiddoor.workers.dev"
   }
 }

@@ -38,6 +38,7 @@ class ImageKitStorage:
         product_id: int,
         filename: str,
         data: bytes,
+        content_type: str,
     ) -> tuple[str, str]:
         try:
             from js import Blob, FormData, Uint8Array, fetch
@@ -52,7 +53,7 @@ class ImageKitStorage:
             binary = Uint8Array.new(data)
             blob = Blob.new(
                 to_js([binary]),
-                _js_options({"type": "image/webp"}),
+                _js_options({"type": content_type}),
             )
             form.append("file", blob, filename)
 

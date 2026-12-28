@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -24,6 +25,12 @@ from app.schemas import (
     UserResponse,
 )
 
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    id: int
+    roles: tuple[str, ...]
+
+
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 bearer = HTTPBearer(auto_error=False)
 
@@ -49,7 +56,9 @@ def issue_tokens(db: Session, user: User) -> TokenResponse:
     )
 
     return TokenResponse(
-        access_token=create_access_token(user.id),
+        access_token=create_access_token(
+            user.id, [role.name for role in user.roles]
+        ),
         refresh_token=refresh,
         expires_in=settings.access_token_minutes * 60,
     )
@@ -69,8 +78,7 @@ def user_response(user: User) -> UserResponse:
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-    db: Session = Depends(get_db),
-) -> User:
+) -> AuthenticatedUser:
     if credentials is None:
         raise unauthorized()
 
@@ -85,11 +93,25 @@ def get_current_user(
             raise unauthorized()
 
         user_id = int(payload["sub"])
+        roles = payload.get("roles")
+
+        if (
+            not isinstance(roles, list)
+            or any(not isinstance(role, str) for role in roles)
+        ):
+            raise unauthorized()
 
     except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
         raise unauthorized()
 
-    user = db.get(User, user_id)
+    return AuthenticatedUser(id=user_id, roles=tuple(roles))
+
+
+def get_current_user_record(
+    principal: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> User:
+    user = db.get(User, principal.id)
 
     if user is None or not user.is_active:
         raise unauthorized()
@@ -222,5 +244,5 @@ def logout(
 
 
 @router.get("/me", response_model=UserResponse)
-def me(user: User = Depends(get_current_user)):
+def me(user: User = Depends(get_current_user_record)):
     return user_response(user)

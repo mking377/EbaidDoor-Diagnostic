@@ -49,7 +49,14 @@ export type ProductVariant = {
 
 function imageSource(path?: string | null) {
   if (!path) return null;
+
+  if (path.startsWith("https://ik.imagekit.io/")) {
+    const separator = path.includes("?") ? "&" : "?";
+    return `${path}${separator}tr=w-640,q-80,f-auto`;
+  }
+
   if (path.startsWith("http")) return path;
+
   return `/backend-api${path.startsWith("/") ? path : `/${path}`}`;
 }
 
@@ -477,7 +484,7 @@ export default function Home({
                     <Link href={buildProductPath(product, categories)} className="transition-colors hover:text-primary">{product.name}</Link>
                   </h3>
 
-                  <p className="mt-2 text-base font-black text-[#a98759]">
+                  <p className="mt-2 text-base font-black text-[#874d39] dark:text-[#c4a16c]">
                     {money(product.price)}
                   </p>
 
@@ -485,8 +492,8 @@ export default function Home({
                     (product.stock_quantity > 0
                       ? product.stock_quantity
                       : variantStock[product.id] ?? 0) > 0
-                      ? "text-[#a98759]"
-                      : "text-[#c47b60]"
+                      ? "text-[#874d39] dark:text-[#c4a16c]"
+                      : "text-[#a64f35] dark:text-[#d98b70]"
                   }`}>
                     {product.stock_quantity > 0
                       ? `المتاح: ${product.stock_quantity} قطع`
@@ -604,6 +611,10 @@ export default function Home({
             لأن مدخل منزلك يستحق تصميمًا يجمع بين الأناقة والقوة.
           </p>
           <div className="my-7 h-px w-full max-w-xs bg-gradient-to-r from-transparent via-[#b08a58]/60 to-transparent" />
+          <nav aria-label="روابط السياسات" className="mb-5 flex flex-wrap justify-center gap-x-6 gap-y-3 text-sm text-[#d8c7ad]">
+            <Link href="/privacy-policy" className="transition-colors hover:text-white">سياسة الخصوصية</Link>
+            <Link href="/return-policy" className="transition-colors hover:text-white">سياسة الإرجاع والاستبدال</Link>
+          </nav>
           <p className="text-xs text-[#b9aa91]">
             © 2026 عبيد للتجارة — جميع الحقوق محفوظة
           </p>

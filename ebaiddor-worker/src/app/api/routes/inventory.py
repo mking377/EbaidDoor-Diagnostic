@@ -3,6 +3,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.routes.auth import AuthenticatedUser
 from app.api.routes.categories import require_admin
 from app.db.models import InventoryMovement, Product, ProductVariant, User
 from app.db.session import get_db
@@ -24,7 +25,7 @@ router = APIRouter(prefix="/inventory", tags=["Inventory"])
 def create_inventory_movement(
     data: InventoryMovementCreate,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: AuthenticatedUser = Depends(require_admin),
 ):
 
     if data.quantity == 0:
@@ -119,7 +120,7 @@ def create_inventory_movement(
 def list_product_movements(
     product_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
 ):
@@ -142,7 +143,7 @@ def list_product_movements(
 @router.get("/low-stock", response_model=list[ProductResponse])
 def list_low_stock_products(
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
     threshold: int = Query(default=5, ge=0),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
@@ -168,7 +169,7 @@ def list_low_stock_products(
 def list_variant_movements(
     variant_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
 ):
@@ -194,7 +195,7 @@ def list_variant_movements(
 )
 def list_low_stock_variants(
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
     threshold: int = Query(default=5, ge=0),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),

@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.routes.auth import AuthenticatedUser
 from app.api.routes.categories import require_admin
 from app.db.models import (Brand, Category, Product, ProductImage, ProductVariant, InventoryMovement, User)
 from app.db.session import get_db
@@ -152,6 +153,48 @@ async def delete_external_image(file_id: str | None) -> None:
         )
 
 
+@router.get("/sitemap-data")
+def sitemap_data(db: Session = Depends(get_db)):
+    products = db.execute(
+        select(
+            Product.id,
+            Product.name,
+            Product.category_id,
+            Product.updated_at,
+        ).where(Product.is_active.is_(True))
+        .order_by(Product.id)
+    ).all()
+
+    categories = db.execute(
+        select(
+            Category.id,
+            Category.name,
+            Category.parent_id,
+        ).where(Category.is_active.is_(True))
+        .order_by(Category.id)
+    ).all()
+
+    return {
+        "products": [
+            {
+                "id": row.id,
+                "name": row.name,
+                "category_id": row.category_id,
+                "updated_at": row.updated_at,
+            }
+            for row in products
+        ],
+        "categories": [
+            {
+                "id": row.id,
+                "name": row.name,
+                "parent_id": row.parent_id,
+            }
+            for row in categories
+        ],
+    }
+
+
 @router.get("", response_model=list[ProductResponse])
 def list_products(
     db: Session = Depends(get_db),
@@ -182,7 +225,7 @@ def admin_list_products(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=100),
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     query = (
         select(Product)
@@ -225,7 +268,7 @@ def get_product(
 def create_product(
     data: ProductCreate,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: AuthenticatedUser = Depends(require_admin),
 ):
     category_ids = data.category_ids or [data.category_id]
     for category_id in category_ids:
@@ -299,7 +342,7 @@ def update_product(
     product_id: int,
     data: ProductUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     product = get_product_or_404(db, product_id)
     changes = data.model_dump(exclude_unset=True)
@@ -391,7 +434,7 @@ def update_product(
 async def delete_product(
     product_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     product = get_product_or_404(db, product_id)
     image_records = [
@@ -435,11 +478,13 @@ async def upload_product_image(
     sort_order: int = Form(default=0, ge=0),
     is_primary: bool = Form(default=False),
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     product = get_product_or_404(db, product_id)
 
-    max_bytes = settings.max_image_size_mb * 1024 * 1024
+    # Temporary free-plan policy: reject images above 1 MiB.
+    # The original compression implementation remains preserved in storage.py.
+    max_bytes = 1024 * 1024
     try:
         content = await file.read(max_bytes + 1)
     finally:
@@ -485,6 +530,7 @@ async def upload_product_image(
                     product_id,
                     Path(saved.storage_key).name,
                     saved.data,
+                    saved.content_type,
                 )
             )
         except ImageKitError:
@@ -567,7 +613,7 @@ def update_product_image(
     image_id: int,
     data: ProductImageUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     product = get_product_or_404(db, product_id)
     image = get_product_image_or_404(db, product_id, image_id)
@@ -615,7 +661,7 @@ async def delete_product_image(
     product_id: int,
     image_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     product = get_product_or_404(db, product_id)
     image = get_product_image_or_404(db, product_id, image_id)

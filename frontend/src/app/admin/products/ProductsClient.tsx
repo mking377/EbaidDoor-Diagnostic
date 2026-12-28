@@ -41,10 +41,16 @@ function friendlyProductError(error: unknown, fallback: string) {
 }
 
 async function compressProductImage(file: File): Promise<File> {
+  // Preserve original bytes and format for images up to 1 MiB.
+  if (file.size <= 1024 * 1024) {
+    return file;
+  }
+
   const bitmap = await createImageBitmap(file);
 
   try {
-    const maxBytes = 1024 * 1024;
+    // Images above 1 MiB must be compressed below the backend limit.
+    const maxBytes = 1_000_000;
     const dimensions = [1600, 1400, 1200, 1000, 800, 640];
     const qualities = [0.86, 0.82, 0.78, 0.74, 0.70, 0.64, 0.58];
 
@@ -197,6 +203,16 @@ export default function AdminProductsPage() {
         throw new Error("سعر المقارنة غير صحيح.");
       }
 
+      // Reject oversized images before saving the product or uploading anything.
+      const oversizedImage = selectedImages.find(
+        (image) => image.size > 1024 * 1024
+      );
+      if (oversizedImage) {
+        throw new Error(
+          `الصورة ${oversizedImage.name} أكبر من 1 ميجابايت. اختر صورة أصغر.`
+        );
+      }
+
       const payload = {
         name: form.name.trim(),
         name_en: form.name_en.trim() || null,
@@ -231,9 +247,8 @@ export default function AdminProductsPage() {
         let uploaded = 0;
         for (let i = 0; i < selectedImages.length; i++) {
           const image = selectedImages[i];
-          const compressed = await compressProductImage(image);
           const imageForm = new FormData();
-          imageForm.append("file", compressed, compressed.name);
+          imageForm.append("file", image, image.name);
           imageForm.append(
             "is_primary",
             String(primaryChoice === `new:${i}` || (!primaryChoice && existingImages.length === 0 && i === 0))

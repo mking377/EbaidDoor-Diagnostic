@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.routes.auth import AuthenticatedUser
 from app.api.routes.categories import require_admin
 from app.db.models import Brand, Product, User
 from app.db.session import get_db
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/brands", tags=["Brands"])
 @router.get("/admin/all", response_model=list[BrandResponse])
 def admin_list_all_brands(
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     query = select(Brand).order_by(Brand.name)
     return db.scalars(query).all()
@@ -47,7 +48,7 @@ def get_brand(brand_id: int, db: Session = Depends(get_db)):
 def create_brand(
     data: BrandCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     existing = db.scalar(select(Brand.id).where(Brand.slug == data.slug))
     if existing is not None:
@@ -69,7 +70,7 @@ def update_brand(
     brand_id: int,
     data: BrandUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     brand = db.get(Brand, brand_id)
     if brand is None:
@@ -102,7 +103,7 @@ def update_brand(
 def delete_brand(
     brand_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     brand = db.get(Brand, brand_id)
     if brand is None:

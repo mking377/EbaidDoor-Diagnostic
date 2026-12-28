@@ -6,6 +6,15 @@ import WhatsAppButton from "@/components/WhatsAppButton";
 import FeedbackProvider from "@/components/FeedbackProvider";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.SITE_URL?.trim() || "https://frontend.ebaiddoor.workers.dev",
+  ),
+  alternates: {
+    canonical: "/",
+  },
+  verification: {
+    google: "wYoHeImbfL9XW_XUccm6nqqjNTZWfJCEXxRTJdaQeYs",
+  },
   title: {
     default: "عبيد للتجارة | أبواب تجمع بين القوة والجمال",
     template: "%s | عبيد للتجارة",

@@ -10,7 +10,7 @@ from sqlalchemy import select, update, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.routes.auth import get_current_user
+from app.api.routes.auth import AuthenticatedUser, get_current_user
 from app.api.routes.categories import require_admin
 from app.db.models import (
     CartItem,
@@ -19,7 +19,6 @@ from app.db.models import (
     OrderItem,
     Product,
     ProductVariant,
-    User,
 )
 from app.db.session import get_db
 from app.schemas import (
@@ -132,7 +131,7 @@ def checkout(
         max_length=100,
     ),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     phone = data.customer_phone.strip()
     fingerprint = None
@@ -325,7 +324,7 @@ def my_orders(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     orders = db.scalars(
         select(Order)
@@ -343,7 +342,7 @@ def admin_orders(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: AuthenticatedUser = Depends(require_admin),
 ):
     statement = select(Order)
 
@@ -369,11 +368,11 @@ def admin_orders(
 def get_order(
     order_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_user),
 ):
     order = load_order(db, order_id)
 
-    is_admin = any(role.name == "admin" for role in user.roles)
+    is_admin = "admin" in user.roles
     if order.user_id != user.id and not is_admin:
         raise HTTPException(404, "Order not found")
 
@@ -385,7 +384,7 @@ def update_order_status(
     order_id: int,
     data: OrderStatusUpdate,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: AuthenticatedUser = Depends(require_admin),
 ):
     admin_id = admin.id
     db.rollback()

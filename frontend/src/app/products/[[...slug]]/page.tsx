@@ -263,9 +263,15 @@ export async function generateMetadata({
     product.description?.replace(/\s+/g, " ").trim().slice(0, 160) ||
     `تعرّف على ${product.name} من عبيد للتجارة، واكتشف تفاصيل المنتج ومواصفاته.`;
 
+  const categories = await getCategories();
+  const canonicalPath = buildProductPath(product, categories);
+
   return {
     title: product.name,
     description,
+    alternates: {
+      canonical: canonicalPath,
+    },
     openGraph: {
       type: "website",
       locale: "ar_EG",

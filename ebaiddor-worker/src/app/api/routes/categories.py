@@ -2,16 +2,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.routes.auth import get_current_user
-from app.db.models import Category, Product, User
+from app.api.routes.auth import AuthenticatedUser, get_current_user
+from app.db.models import Category, Product
 from app.db.session import get_db
 from app.schemas import CategoryCreate, CategoryResponse, CategoryUpdate
 
 router = APIRouter(prefix="/categories", tags=["Categories"])
 
 
-def require_admin(user: User = Depends(get_current_user)) -> User:
-    if not any(role.name == "admin" for role in user.roles):
+def require_admin(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
+    if "admin" not in user.roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrator access required",
@@ -55,7 +55,7 @@ def validate_parent(
 @router.get("/admin/all", response_model=list[CategoryResponse])
 def admin_list_all_categories(
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     query = select(Category).order_by(Category.sort_order, Category.name)
     return db.scalars(query).all()
@@ -95,7 +95,7 @@ def get_category(category_id: int, db: Session = Depends(get_db)):
 def create_category(
     data: CategoryCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     existing = db.scalar(select(Category).where(Category.slug == data.slug))
     if existing:
@@ -115,7 +115,7 @@ def update_category(
     category_id: int,
     data: CategoryUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     category = db.get(Category, category_id)
     if category is None:
@@ -148,7 +148,7 @@ def update_category(
 def delete_category(
     category_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    _: AuthenticatedUser = Depends(require_admin),
 ):
     category = db.get(Category, category_id)
     if category is None:
