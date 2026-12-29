@@ -1,4 +1,5 @@
 from pathlib import Path
+from uuid import uuid4
 import logging
 
 import re
@@ -280,16 +281,11 @@ def create_product(
     if data.slug and db.scalar(select(Product.id).where(Product.slug == data.slug)):
         raise HTTPException(status_code=409, detail="Product slug already exists")
 
-    if db.scalar(select(Product.id).where(Product.sku == data.sku)):
-        raise HTTPException(status_code=409, detail="Product SKU already exists")
-
-    if db.scalar(select(ProductVariant.id).where(ProductVariant.sku == data.sku)):
-        raise HTTPException(status_code=409, detail="SKU already belongs to a variant")
-
     initial_stock = data.stock_quantity
     product_data = data.model_dump(
         exclude={"stock_quantity", "category_ids", "category_id"}
     )
+    product_data["sku"] = f"TEMP-{uuid4().hex}"
     product_data["slug"] = data.slug or generate_product_slug(
         db, data.name_en or data.name
     )
@@ -308,6 +304,31 @@ def create_product(
     db.add(product)
 
     try:
+        db.flush()
+
+        base_sku = f"EBD-P{product.id}"
+        final_sku = base_sku
+        suffix = 1
+
+        while (
+            db.scalar(
+                select(Product.id).where(
+                    Product.sku == final_sku,
+                    Product.id != product.id,
+                )
+            )
+            is not None
+            or db.scalar(
+                select(ProductVariant.id).where(
+                    ProductVariant.sku == final_sku
+                )
+            )
+            is not None
+        ):
+            final_sku = f"{base_sku}-{suffix}"
+            suffix += 1
+
+        product.sku = final_sku
         db.flush()
 
         if initial_stock > 0:
@@ -388,31 +409,18 @@ def update_product(
     )
     validate_prices(new_price, new_compare_price)
 
-    for field in ("slug", "sku"):
-        if field in changes and changes[field] != getattr(product, field):
-            existing = db.scalar(
-                select(Product.id).where(
-                    getattr(Product, field) == changes[field],
-                    Product.id != product_id,
-                )
+    if "slug" in changes and changes["slug"] != product.slug:
+        existing = db.scalar(
+            select(Product.id).where(
+                Product.slug == changes["slug"],
+                Product.id != product_id,
             )
-            if existing:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Product {field} already exists",
-                )
-
-            if field == "sku":
-                variant_sku = db.scalar(
-                    select(ProductVariant.id).where(
-                        ProductVariant.sku == changes["sku"]
-                    )
-                )
-                if variant_sku is not None:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="SKU already belongs to a variant",
-                    )
+        )
+        if existing:
+            raise HTTPException(
+                status_code=409,
+                detail="Product slug already exists",
+            )
 
     for field, value in changes.items():
         setattr(product, field, value)

@@ -26,11 +26,19 @@ def resolve_target(db: Session, product_id: int | None, variant_id: int | None):
         if product is None or not product.is_active:
             raise HTTPException(404, "Active product not found")
 
+        if product.category_id == 1 and variant.attributes.get("الاتجاه") not in {"يمين", "شمال"}:
+            raise HTTPException(409, "Select a valid armored door direction")
+
         return product, variant
 
     product = db.get(Product, product_id)
     if product is None or not product.is_active:
         raise HTTPException(404, "Active product not found")
+
+    if product.category_id == 1:
+        raise HTTPException(
+            409, "Select an armored door direction before adding it to the cart"
+        )
 
     if product.variants:
         raise HTTPException(

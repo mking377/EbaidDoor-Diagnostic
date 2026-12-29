@@ -4,7 +4,7 @@ import { fetchWithRetry } from "@/lib/api-retry";
 
 
 import Image from "next/image";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getAccessToken } from "@/lib/auth";
 import { useFeedback } from "@/components/FeedbackProvider";
 
@@ -108,11 +108,27 @@ export default function AdminProductsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [pendingArmoredVariantsProductId, setPendingArmoredVariantsProductId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [selectedImages, setSelectedImages] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
+  const imageSelectionRequest = useRef(0);
+  const imageProcessing = useRef(false);
   const [existingImages, setExistingImages] = useState<ProductImage[]>([]);
   const [primaryChoice, setPrimaryChoice] = useState("");
+
+  useEffect(() => {
+    return () => {
+      imagePreviews.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [imagePreviews]);
+
+  useEffect(() => {
+    return () => {
+      imageSelectionRequest.current += 1;
+      imageProcessing.current = false;
+    };
+  }, []);
 
   const headers = () => ({
     Authorization: `Bearer ${getAccessToken()}`,
@@ -137,13 +153,13 @@ export default function AdminProductsPage() {
       setProducts(pd);
       setCategories(cd);
       setBrands(bd);
-    } catch (err) {
+    } catch {
       setLoadError("تعذر تحميل بيانات المنتجات. تحقق من صلاحيات الدخول والاتصال ثم حاول مرة أخرى.");
       notify("error", "تعذر تحميل المنتجات وبيانات الأقسام والعلامات التجارية. حاول مرة أخرى.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void load(); }, 0);
@@ -151,6 +167,8 @@ export default function AdminProductsPage() {
   }, [load]);
 
   function startCreate() {
+    imageSelectionRequest.current += 1;
+    imageProcessing.current = false;
     setEditing(null);
     setForm(emptyForm);
     setSelectedImages([]);
@@ -161,6 +179,8 @@ export default function AdminProductsPage() {
   }
 
   function startEdit(product: Product) {
+    imageSelectionRequest.current += 1;
+    imageProcessing.current = false;
     setEditing(product.id);
     setSelectedImages([]);
     setImagePreviews([]);
@@ -189,6 +209,10 @@ export default function AdminProductsPage() {
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (imageProcessing.current) {
+      notify("error", "انتظر حتى ينتهي تجهيز الصور قبل حفظ المنتج.");
+      return;
+    }
     setSaving(true);
     try {
       const categoryId = Number(form.category_id);
@@ -203,20 +227,9 @@ export default function AdminProductsPage() {
         throw new Error("سعر المقارنة غير صحيح.");
       }
 
-      // Reject oversized images before saving the product or uploading anything.
-      const oversizedImage = selectedImages.find(
-        (image) => image.size > 1024 * 1024
-      );
-      if (oversizedImage) {
-        throw new Error(
-          `الصورة ${oversizedImage.name} أكبر من 1 ميجابايت. اختر صورة أصغر.`
-        );
-      }
-
       const payload = {
         name: form.name.trim(),
         name_en: form.name_en.trim() || null,
-        sku: form.sku.trim(),
         description: form.description.trim() || null,
         description_en: form.description_en.trim() || null,
         price,
@@ -225,7 +238,11 @@ export default function AdminProductsPage() {
         category_ids: [categoryId],
         brand_id: form.brand_id ? Number(form.brand_id) : null,
         image_url: form.image_url.trim() || null,
-        ...(editing === null ? { stock_quantity: Math.max(0, Math.floor(Number(form.stock_quantity) || 0)) } : {}),
+        ...(editing === null ? {
+          stock_quantity: categoryId === 1
+            ? 0
+            : Math.max(0, Math.floor(Number(form.stock_quantity) || 0)),
+        } : {}),
       };
 
       const response = await fetch(
@@ -240,6 +257,75 @@ export default function AdminProductsPage() {
       if (!response.ok) throw new Error(data.detail || "تعذر حفظ المنتج.");
 
       const productId = editing ?? data.id;
+
+      if (
+        categoryId === 1 &&
+        (editing === null || pendingArmoredVariantsProductId === productId)
+      ) {
+        if (!productId) {
+          throw new Error("تم حفظ المنتج لكن تعذر تحديد رقمه لإنشاء الاتجاهات.");
+        }
+
+        try {
+          const variantsResponse = await fetch(
+            `/backend-api/products/${productId}/variants`,
+            { headers: headers(), cache: "no-store" }
+          );
+          const existingVariants = await variantsResponse.json().catch(() => []);
+          if (!variantsResponse.ok) {
+            throw new Error("تعذر التحقق من اتجاهات المنتج.");
+          }
+
+          const directions = [
+            { value: "يمين", suffix: "-R" },
+            { value: "شمال", suffix: "-L" },
+          ];
+
+          for (const direction of directions) {
+            const exists = existingVariants.some(
+              (variant: { attributes?: Record<string, string> }) =>
+                variant.attributes?.["الاتجاه"] === direction.value
+            );
+
+            if (exists) continue;
+
+            const baseSku = String(data.sku || "").trim();
+            if (!baseSku) {
+              throw new Error("تم حفظ المنتج لكن لم يرجع كود SKU من الخادم.");
+            }
+            const variantPayload = {
+              sku: `${baseSku.slice(0, 78)}${direction.suffix}`,
+              attributes: { "الاتجاه": direction.value },
+              stock_quantity: 0,
+              is_active: true,
+            };
+
+            const variantResponse = await fetch(
+              `/backend-api/products/${productId}/variants`,
+              {
+                method: "POST",
+                headers: headers(),
+                body: JSON.stringify(variantPayload),
+              }
+            );
+            const variantData = await variantResponse.json().catch(() => ({}));
+            if (!variantResponse.ok) {
+              throw new Error(
+                variantData.detail || `تعذر إنشاء اتجاه ${direction.value}.`
+              );
+            }
+          }
+
+          setPendingArmoredVariantsProductId(null);
+        } catch (error) {
+          setEditing(productId);
+          setForm((current) => ({ ...current, sku: data.sku }));
+          setPendingArmoredVariantsProductId(productId);
+          throw new Error(
+            `تم حفظ المنتج، لكن لم يكتمل إنشاء اتجاهي اليمين والشمال. ${error instanceof Error ? error.message : ""} أعد الحفظ لاستكمال الاتجاه الناقص.`
+          );
+        }
+      }
 
       if (selectedImages.length > 0) {
         if (!productId) throw new Error("تم حفظ المنتج لكن تعذر تحديد رقمه لرفع الصور.");
@@ -441,7 +527,7 @@ export default function AdminProductsPage() {
             <input maxLength={180} dir="ltr" value={form.name_en} onChange={(e) => updateField("name_en", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
           </label>
           <label className="text-sm">كود المنتج SKU
-            <input required minLength={2} maxLength={80} value={form.sku} onChange={(e) => updateField("sku", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
+            <input readOnly maxLength={80} value={form.sku} placeholder="يُنشأ تلقائيًا بعد حفظ المنتج" className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
           </label>
           <label className="text-sm">السعر بالجنيه
             <input required type="number" min="0.01" step="0.01" value={form.price} onChange={(e) => updateField("price", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
@@ -461,11 +547,16 @@ export default function AdminProductsPage() {
               {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
-          {editing === null && (
+          {editing === null && Number(form.category_id) === 1 ? (
+            <p className="rounded-xl border border-[var(--border)] p-3 text-sm text-muted md:col-span-2">
+              سيتم إنشاء اتجاهي اليمين والشمال تلقائيًا بمخزون صفر.
+              أضف مخزون كل اتجاه لاحقًا من شاشة إدارة المخزون.
+            </p>
+          ) : editing === null ? (
             <label className="text-sm">الكمية الافتتاحية
               <input type="number" min="0" step="1" value={form.stock_quantity} onChange={(e) => updateField("stock_quantity", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
             </label>
-          )}
+          ) : null}
           <div className="text-sm md:col-span-2">
             <label className="block font-bold">معرض صور المنتج</label>
             {existingImages.length > 0 && (
@@ -488,16 +579,43 @@ export default function AdminProductsPage() {
               type="file"
               multiple
               accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => {
+              onChange={async (e) => {
                 const files = Array.from(e.target.files || []);
-                setSelectedImages(files);
-                setImagePreviews(files.map((file) => URL.createObjectURL(file)));
-                if (files.length && existingImages.length === 0) setPrimaryChoice("new:0");
+                if (saving) {
+                  e.currentTarget.value = "";
+                  return;
+                }
                 e.currentTarget.value = "";
+                if (!files.length) return;
+
+                const requestId = ++imageSelectionRequest.current;
+                imageProcessing.current = true;
+                try {
+                  const compressedFiles = await Promise.all(
+                    files.map((file) => compressProductImage(file))
+                  );
+                  if (requestId !== imageSelectionRequest.current) return;
+
+                  setImagePreviews(
+                    compressedFiles.map((file) => URL.createObjectURL(file))
+                  );
+                  setSelectedImages(compressedFiles);
+                  if (existingImages.length === 0) setPrimaryChoice("new:0");
+                } catch (error) {
+                  if (requestId !== imageSelectionRequest.current) return;
+                  notify(
+                    "error",
+                    error instanceof Error ? error.message : "تعذر تجهيز الصور للرفع."
+                  );
+                } finally {
+                  if (requestId === imageSelectionRequest.current) {
+                    imageProcessing.current = false;
+                  }
+                }
               }}
               className="mt-3 block w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3"
             />
-            <p className="mt-1 text-xs text-muted">تقدر تختار صورًا متعددة، وتضيف صورًا لاحقًا دون حذف الصور القديمة. سيتم ضغط كل صورة إلى WebP بحد أقصى 1 ميجابايت.</p>
+            <p className="mt-1 text-xs text-muted">تقدر تختار صورًا متعددة، وتضيف صورًا لاحقًا دون حذف الصور القديمة. سيتم ضغط الصور الأكبر من 1 ميجابايت إلى WebP بحجم لا يتجاوز 1 ميجابايت.</p>
             {imagePreviews.length > 0 && (
               <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {imagePreviews.map((preview, index) => (
@@ -523,7 +641,13 @@ export default function AdminProductsPage() {
           </label>
           <div className="flex flex-wrap gap-2 md:col-span-2">
             <button disabled={saving} className="rounded-xl bg-primary px-5 py-3 font-bold text-white disabled:opacity-50">{saving ? "جارٍ الحفظ..." : "حفظ"}</button>
-            <button type="button" onClick={() => setShowForm(false)} className="rounded-xl border border-[var(--border)] px-5 py-3 font-bold">إلغاء</button>
+            <button type="button" onClick={() => {
+              imageSelectionRequest.current += 1;
+              imageProcessing.current = false;
+              setSelectedImages([]);
+              setImagePreviews([]);
+              setShowForm(false);
+            }} className="rounded-xl border border-[var(--border)] px-5 py-3 font-bold">إلغاء</button>
           </div>
         </form>
       )}

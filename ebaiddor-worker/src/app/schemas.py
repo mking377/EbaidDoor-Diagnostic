@@ -119,7 +119,6 @@ class ProductCreate(BaseModel):
         max_length=200,
         pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
     )
-    sku: str = Field(min_length=2, max_length=80)
     currency: str = Field(default="EGP", pattern=r"^EGP$")
     description: str | None = Field(default=None, max_length=5000)
     description_en: str | None = Field(default=None, max_length=5000)
@@ -162,7 +161,6 @@ class ProductUpdate(BaseModel):
         max_length=200,
         pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
     )
-    sku: str | None = Field(default=None, min_length=2, max_length=80)
     description: str | None = Field(default=None, max_length=5000)
     description_en: str | None = Field(default=None, max_length=5000)
     price: StrictInt | None = Field(

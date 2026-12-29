@@ -258,11 +258,20 @@ export default function Home({
       }
 
       const data = await response.json();
-      const availableVariants = Array.isArray(data)
-        ? data.filter((variant: ProductVariant) =>
-            variant.is_active && variant.stock_quantity > 0
-          )
+      const isArmoredDoor = product.category_id === 1;
+      const activeVariants = Array.isArray(data)
+        ? data.filter((variant: ProductVariant) => variant.is_active)
         : [];
+      const availableVariants = activeVariants.filter(
+        (variant: ProductVariant) => variant.stock_quantity > 0
+      );
+
+      if (isArmoredDoor) {
+        setVariants(activeVariants);
+        setSelectedVariantId(null);
+        setVariantProduct(product);
+        return;
+      }
 
       if (availableVariants.length > 0) {
         setVariants(availableVariants);
@@ -291,7 +300,7 @@ export default function Home({
     if (!selectedVariantId || !variantProduct) return;
 
     const variant = variants.find((item) => item.id === selectedVariantId);
-    if (!variant) return;
+    if (!variant || !variant.is_active || variant.stock_quantity < 1) return;
 
     await addCartItem(
       `variant:${variant.id}`,
@@ -527,10 +536,16 @@ export default function Home({
             className="w-full max-w-md rounded-3xl bg-[var(--surface)] p-5 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-black">اختار المواصفات</h2>
+              <h2 className="text-lg font-black">
+                {variantProduct.category_id === 1 ? "اختار اتجاه فتح الباب" : "اختار المواصفات"}
+              </h2>
               <button
                 type="button"
-                onClick={() => setVariantProduct(null)}
+                onClick={() => {
+                  setVariantProduct(null);
+                  setVariants([]);
+                  setSelectedVariantId(null);
+                }}
                 className="rounded-lg px-3 py-1 text-xl"
                 aria-label="إغلاق"
               >
@@ -541,44 +556,104 @@ export default function Home({
             <p className="mt-2 text-sm text-muted">{variantProduct.name}</p>
 
             <div className="mt-5 space-y-3">
-              {variants.map((variant) => (
-                <label
-                  key={variant.id}
-                  className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 ${
-                    selectedVariantId === variant.id
-                      ? "border-primary bg-[var(--background)]"
-                      : "border-[var(--border)]"
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <input
-                      type="radio"
-                      name="product-variant"
-                      checked={selectedVariantId === variant.id}
-                      onChange={() => setSelectedVariantId(variant.id)}
-                    />
-                    <span>
-                      <span className="block font-bold">
-                        {Object.entries(variant.attributes)
-                          .map(([name, value]) => `${name}: ${value}`)
-                          .join(" / ")}
+              {variantProduct.category_id === 1
+                ? (["يمين", "شمال"] as const).map((direction) => {
+                    const variant = variants.find(
+                      (item) => item.attributes["الاتجاه"] === direction
+                    );
+                    const available = Boolean(
+                      variant && variant.is_active && variant.stock_quantity > 0
+                    );
+
+                    return (
+                      <label
+                        key={direction}
+                        className={`flex items-center justify-between gap-3 rounded-xl border p-3 ${
+                          !available
+                            ? "cursor-not-allowed opacity-50"
+                            : selectedVariantId === variant?.id
+                              ? "cursor-pointer border-primary bg-[var(--background)]"
+                              : "cursor-pointer border-[var(--border)]"
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <input
+                            type="radio"
+                            name="product-variant"
+                            checked={Boolean(variant && selectedVariantId === variant.id)}
+                            disabled={!available}
+                            onChange={() => {
+                              if (variant) setSelectedVariantId(variant.id);
+                            }}
+                          />
+                          <span>
+                            <span className="block font-bold">الاتجاه: {direction}</span>
+                            <span className="mt-1 block text-xs text-muted">
+                              {available
+                                ? `المتاح: ${variant!.stock_quantity}`
+                                : "غير متاح حاليًا"}
+                            </span>
+                          </span>
+                        </span>
+                        <span className="text-sm font-bold text-primary">
+                          {money(variant?.price_override ?? variantProduct.price)}
+                        </span>
+                      </label>
+                    );
+                  })
+                : variants.map((variant) => (
+                    <label
+                      key={variant.id}
+                      className={`flex items-center justify-between gap-3 rounded-xl border p-3 ${
+                        variant.stock_quantity < 1
+                          ? "cursor-not-allowed opacity-50"
+                          : `cursor-pointer ${
+                              selectedVariantId === variant.id
+                                ? "border-primary bg-[var(--background)]"
+                                : "border-[var(--border)]"
+                            }`
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <input
+                          type="radio"
+                          name="product-variant"
+                          checked={selectedVariantId === variant.id}
+                          disabled={variant.stock_quantity < 1}
+                          onChange={() => setSelectedVariantId(variant.id)}
+                        />
+                        <span>
+                          <span className="block font-bold">
+                            {Object.entries(variant.attributes)
+                              .map(([name, value]) => `${name}: ${value}`)
+                              .join(" / ")}
+                          </span>
+                          <span className="mt-1 block text-xs text-muted">
+                            {variant.stock_quantity > 0
+                              ? `المتاح: ${variant.stock_quantity}`
+                              : "غير متاح حاليًا"}
+                          </span>
+                        </span>
                       </span>
-                      <span className="mt-1 block text-xs text-muted">
-                        المتاح: {variant.stock_quantity}
+                      <span className="text-sm font-bold text-primary">
+                        {money(variant.price_override ?? variantProduct.price)}
                       </span>
-                    </span>
-                  </span>
-                  <span className="text-sm font-bold text-primary">
-                    {money(variant.price_override ?? variantProduct.price)}
-                  </span>
-                </label>
-              ))}
+                    </label>
+                  ))}
             </div>
 
             <button
               type="button"
               onClick={confirmVariant}
-              disabled={!selectedVariantId}
+              disabled={
+                !selectedVariantId ||
+                !variants.some(
+                  (item) =>
+                    item.id === selectedVariantId &&
+                    item.is_active &&
+                    item.stock_quantity > 0
+                )
+              }
               className="mt-5 w-full rounded-xl bg-primary px-4 py-3 font-bold text-white disabled:opacity-50"
             >
               أضف الاختيار للسلة

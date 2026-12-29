@@ -73,10 +73,14 @@ export default function ProductDetailsClient({
   const { notify } = useFeedback();
 
   const [product] = useState<Product | null>(initialProduct);
+  const isArmoredDoor = initialProduct.category_id === 1;
   const [variants] = useState<ProductVariant[]>(() =>
-    initialVariants.filter((item) => item.is_active && item.stock_quantity > 0),
+    initialVariants.filter(
+      (item) => item.is_active && (isArmoredDoor || item.stock_quantity > 0),
+    ),
   );
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(() => {
+    if (isArmoredDoor) return null;
     const first = initialVariants.find(
       (item) => item.is_active && item.stock_quantity > 0,
     );
@@ -193,15 +197,17 @@ useEffect(() => {
   const selectedVariant =
     variants.find((item) => item.id === selectedVariantId) || null;
 
-  const availableStock = variants.length
+  const availableStock = isArmoredDoor
     ? selectedVariant?.stock_quantity || 0
-    : product?.stock_quantity || 0;
+    : variants.length
+      ? selectedVariant?.stock_quantity || 0
+      : product?.stock_quantity || 0;
 
   const currentPrice =
     selectedVariant?.price_override ?? product?.price ?? 0;
 
   async function addToCart() {
-    if (!product || availableStock < 1) return;
+    if (!product || availableStock < 1 || (isArmoredDoor && !selectedVariant)) return;
 
     setAdding(true);
     try {
@@ -434,32 +440,84 @@ useEffect(() => {
               </div>
             )}
 
-            {variants.length > 0 && (
+            {(isArmoredDoor || variants.length > 0) && (
               <div className="mb-6">
-                <h2 className="mb-3 text-sm font-black">اختار المواصفات المتاحة</h2>
-                <div className="grid gap-2">
-                  {variants.map((variant) => (
-                    <button
-                      key={variant.id}
-                      type="button"
-                      onClick={() => setSelectedVariantId(variant.id)}
-                      className={`flex items-center justify-between rounded-2xl border p-4 text-right transition-all duration-300 hover:-translate-y-0.5 hover:border-[var(--brass)]/70 hover:shadow-md ${
-                        selectedVariantId === variant.id
-                          ? "border-[var(--brass)] bg-[var(--brass)]/10 shadow-md ring-1 ring-[var(--brass)]"
-                          : "border-[var(--border)] bg-[var(--surface)]"
-                      }`}
-                    >
-                      <span className="font-bold">
-                        {Object.entries(variant.attributes || {})
-                          .map(([key, value]) => `${key}: ${value}`)
-                          .join(" • ") || variant.sku}
-                      </span>
-                      <span className="text-sm font-black text-primary">
-                        {money(variant.price_override ?? product.price)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                <h2 className="mb-3 text-sm font-black">
+                  {isArmoredDoor ? "اختار اتجاه فتح الباب" : "اختار المواصفات المتاحة"}
+                </h2>
+                {isArmoredDoor ? (
+                  <div className="grid gap-2">
+                    {(["يمين", "شمال"] as const).map((direction) => {
+                      const variant = variants.find(
+                        (item) => item.attributes?.["الاتجاه"] === direction
+                      );
+                      const unavailable = !variant || variant.stock_quantity < 1;
+
+                      return (
+                        <button
+                          key={direction}
+                          type="button"
+                          disabled={unavailable}
+                          onClick={() => {
+                            if (variant) setSelectedVariantId(variant.id);
+                          }}
+                          className={`flex items-center justify-between rounded-2xl border p-4 text-right transition-all duration-300 ${
+                            unavailable
+                              ? "cursor-not-allowed border-[var(--border)] bg-[var(--surface)] opacity-50"
+                              : `hover:-translate-y-0.5 hover:border-[var(--brass)]/70 hover:shadow-md ${
+                                  selectedVariantId === variant.id
+                                    ? "border-[var(--brass)] bg-[var(--brass)]/10 shadow-md ring-1 ring-[var(--brass)]"
+                                    : "border-[var(--border)] bg-[var(--surface)]"
+                                }`
+                          }`}
+                        >
+                          <span className="font-bold">الاتجاه: {direction}</span>
+                          <span className={`text-sm font-black ${unavailable ? "text-muted" : "text-primary"}`}>
+                            {unavailable
+                              ? "غير متاح حاليًا"
+                              : money(variant!.price_override ?? product.price)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : variants.length > 0 ? (
+                  <div className="grid gap-2">
+                    {variants.map((variant) => {
+                      const unavailable = variant.stock_quantity < 1;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          disabled={unavailable}
+                          onClick={() => setSelectedVariantId(variant.id)}
+                          className={`flex items-center justify-between rounded-2xl border p-4 text-right transition-all duration-300 ${
+                            unavailable
+                              ? "cursor-not-allowed border-[var(--border)] bg-[var(--surface)] opacity-50"
+                              : `hover:-translate-y-0.5 hover:border-[var(--brass)]/70 hover:shadow-md ${
+                                  selectedVariantId === variant.id
+                                    ? "border-[var(--brass)] bg-[var(--brass)]/10 shadow-md ring-1 ring-[var(--brass)]"
+                                    : "border-[var(--border)] bg-[var(--surface)]"
+                                }`
+                          }`}
+                        >
+                          <span className="font-bold">
+                            {Object.entries(variant.attributes || {})
+                              .map(([key, value]) => `${key}: ${value}`)
+                              .join(" • ") || variant.sku}
+                          </span>
+                          <span className={`text-sm font-black ${unavailable ? "text-muted" : "text-primary"}`}>
+                            {unavailable ? "غير متاح حاليًا" : money(variant.price_override ?? product.price)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-[var(--border)] p-3 text-sm text-muted">
+                    لا توجد مواصفات متاحة لهذا المنتج حاليًا.
+                  </p>
+                )}
               </div>
             )}
 
@@ -475,7 +533,7 @@ useEffect(() => {
             <button
               type="button"
               onClick={addToCart}
-              disabled={adding || availableStock < 1}
+              disabled={adding || availableStock < 1 || (isArmoredDoor && !selectedVariant)}
               className={`w-full rounded-2xl border border-[var(--brass)]/40 bg-primary px-6 py-4 text-base font-black text-white shadow-[0_12px_30px_rgba(0,0,0,0.16)] transition duration-300 hover:-translate-y-1 hover:brightness-110 hover:shadow-[0_18px_38px_rgba(0,0,0,0.2)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 ${adding ? "scale-[0.99] brightness-90" : ""}`}
             >
               {adding ? "جاري الإضافة..." : "أضف إلى السلة"}
