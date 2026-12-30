@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import SiteHeader from "@/components/SiteHeader";
 import { useFeedback } from "@/components/FeedbackProvider";
@@ -15,15 +15,33 @@ import {
 
 type Mode = "login" | "register";
 
+function subscribeGuestCart(callback: () => void) {
+  window.addEventListener("ebaiddor-guest-cart-change", callback);
+  window.addEventListener("storage", callback);
+
+  return () => {
+    window.removeEventListener("ebaiddor-guest-cart-change", callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
+function getGuestCartSnapshot() {
+  return getGuestCartCount(loadGuestCart());
+}
+
+function getGuestCartServerSnapshot() {
+  return 0;
+}
+
 export default function AccountPage() {
   const router = useRouter();
   const { notify } = useFeedback();
   const [mode, setMode] = useState<Mode>("login");
-  const [cartCount, setCartCount] = useState(0);
-
-  useEffect(() => {
-    setCartCount(getGuestCartCount(loadGuestCart()));
-  }, []);
+  const cartCount = useSyncExternalStore(
+    subscribeGuestCart,
+    getGuestCartSnapshot,
+    getGuestCartServerSnapshot,
+  );
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

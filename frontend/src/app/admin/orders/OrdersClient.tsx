@@ -63,13 +63,13 @@ export default function AdminOrdersPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "تعذر تحميل الطلبات.");
       setOrders(data);
-    } catch (err) {
+    } catch {
       setLoadError("تعذر تحميل الطلبات. تحقق من صلاحيات الدخول والاتصال ثم حاول مرة أخرى.");
       notify("error", "تعذر تحميل الطلبات. تحقق من الاتصال ثم حاول مرة أخرى.");
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, [filter, notify]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void loadOrders(); }, 0);

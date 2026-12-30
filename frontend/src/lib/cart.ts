@@ -60,6 +60,10 @@ export function loadGuestCart(): GuestCartItem[] {
 
 export function saveGuestCart(items: GuestCartItem[]) {
   localStorage.setItem(GUEST_CART_KEY, JSON.stringify(items));
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("ebaiddor-guest-cart-change"));
+  }
 }
 
 export function getGuestCartCount(items: GuestCartItem[]) {

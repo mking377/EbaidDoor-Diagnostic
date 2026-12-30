@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { getAccessToken } from "@/lib/auth";
 import SiteHeader from "@/components/SiteHeader";
@@ -60,6 +60,42 @@ function money(amount: number) {
   }).format(amount / 100);
 }
 
+function subscribeGuestCart(callback: () => void) {
+  window.addEventListener("ebaiddor-guest-cart-change", callback);
+  window.addEventListener("storage", callback);
+
+  return () => {
+    window.removeEventListener("ebaiddor-guest-cart-change", callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
+function getGuestCartSnapshot() {
+  return getGuestCartCount(loadGuestCart());
+}
+
+function getGuestCartServerSnapshot() {
+  return 0;
+}
+
+function subscribeAuthState(callback: () => void) {
+  window.addEventListener("ebaiddor-auth-state-change", callback);
+  window.addEventListener("storage", callback);
+
+  return () => {
+    window.removeEventListener("ebaiddor-auth-state-change", callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
+function getAuthSnapshot() {
+  return Boolean(getAccessToken());
+}
+
+function getAuthServerSnapshot() {
+  return false;
+}
+
 export default function ProductDetailsClient({
   initialProduct,
   initialVariants,
@@ -90,13 +126,18 @@ export default function ProductDetailsClient({
   const [lightbox, setLightbox] = useState(false);
   const [loading] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [cartCount, setCartCount] = useState(0);
-
-  useEffect(() => {
-    if (!getAccessToken()) {
-      setCartCount(getGuestCartCount(loadGuestCart()));
-    }
-  }, []);
+  const isLoggedIn = useSyncExternalStore(
+    subscribeAuthState,
+    getAuthSnapshot,
+    getAuthServerSnapshot,
+  );
+  const guestCartCount = useSyncExternalStore(
+    subscribeGuestCart,
+    getGuestCartSnapshot,
+    getGuestCartServerSnapshot,
+  );
+  const [accountCartCount, setAccountCartCount] = useState(0);
+  const cartCount = isLoggedIn ? accountCartCount : guestCartCount;
 
 useEffect(() => {
     if (!product) return;
@@ -235,7 +276,7 @@ useEffect(() => {
 
         try {
           const accountCart = await fetchAccountCartLines();
-          setCartCount(
+          setAccountCartCount(
             getGuestCartCount(accountCart.map((line) => line.item)),
           );
         } catch {
@@ -270,7 +311,6 @@ useEffect(() => {
           : [...cart, target];
 
         saveGuestCart(next);
-        setCartCount(getGuestCartCount(next));
       }
 
       notify("success", "تمت إضافة المنتج إلى السلة بنجاح.");

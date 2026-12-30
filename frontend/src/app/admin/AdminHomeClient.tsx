@@ -48,14 +48,14 @@ export default function AdminHome() {
         ]);
         setOrders(ordersData);
         setProducts(productsData);
-      } catch (err) {
+      } catch {
         notify("error", "تعذر تحميل بيانات لوحة الإدارة. تحقق من الاتصال ثم حاول مرة أخرى.");
       } finally {
         setLoading(false);
       }
     }
     load();
-  }, []);
+  }, [notify]);
 
   const totalSales = orders
     .filter((order) => order.status !== "cancelled")

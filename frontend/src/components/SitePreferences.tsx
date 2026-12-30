@@ -5,7 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -17,6 +17,34 @@ type Preferences = {
 };
 
 const PreferencesContext = createContext<Preferences | null>(null);
+
+let currentTheme: Theme = "light";
+
+function getThemeSnapshot(): Theme {
+  try {
+    const savedTheme = localStorage.getItem("ebaiddor-theme");
+    if (savedTheme === "light" || savedTheme === "dark") {
+      currentTheme = savedTheme;
+    }
+  } catch {
+    // Keep the current theme if browser storage is unavailable.
+  }
+  return currentTheme;
+}
+
+function getThemeServerSnapshot(): Theme {
+  return "light";
+}
+
+function subscribeToTheme(callback: () => void) {
+  window.addEventListener("ebaiddor-theme-change", callback);
+  window.addEventListener("storage", callback);
+
+  return () => {
+    window.removeEventListener("ebaiddor-theme-change", callback);
+    window.removeEventListener("storage", callback);
+  };
+}
 
 export function useSitePreferences() {
   const context = useContext(PreferencesContext);
@@ -31,18 +59,11 @@ export default function SitePreferencesProvider({
 }: {
   children: ReactNode;
 }) {
-  const [theme, setThemeState] = useState<Theme>("light");
-
-  useEffect(() => {
-    try {
-      const savedTheme = localStorage.getItem("ebaiddor-theme");
-      if (savedTheme === "light" || savedTheme === "dark") {
-        setThemeState(savedTheme);
-      }
-    } catch {
-      // Keep the default theme if browser storage is unavailable.
-    }
-  }, []);
+  const theme = useSyncExternalStore(
+    subscribeToTheme,
+    getThemeSnapshot,
+    getThemeServerSnapshot,
+  );
 
   useEffect(() => {
     const root = document.documentElement;
@@ -53,10 +74,13 @@ export default function SitePreferencesProvider({
   }, [theme]);
 
   const setTheme = useCallback((value: Theme) => {
-    setThemeState(value);
+    currentTheme = value;
     try {
       localStorage.setItem("ebaiddor-theme", value);
-    } catch {}
+    } catch {
+      // The in-memory theme remains available if storage fails.
+    }
+    window.dispatchEvent(new Event("ebaiddor-theme-change"));
   }, []);
 
   return (

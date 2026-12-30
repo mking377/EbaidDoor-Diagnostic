@@ -63,88 +63,77 @@ async function HomePageContent() {
 
   const backend = process.env.BACKEND_URL?.replace(/\/+$/, "");
 
+  let products: Product[] = [];
+  let categories: Category[] = [];
+  let variantStock: Record<number, number> = {};
+  let initialError = "";
+
   if (!backend) {
-    return (
-      <HomeClient
-        initialProducts={[]}
-        initialCategories={[]}
-        initialVariantStock={{}}
-        initialError="تعذر الاتصال ببيانات المتجر حاليًا."
-        initialRetryable={false}
-      />
-    );
-  }
+    initialError = "تعذر الاتصال ببيانات المتجر حاليًا.";
+  } else {
+    try {
+      products = await fetchJson<Product[]>(
+        `${backend}/products?limit=100`,
+      );
 
-  try {
-    const products = await fetchJson<Product[]>(
-      `${backend}/products?limit=100`,
-    );
-
-    const categories = await fetchCategories(backend).catch((error) => {
-      console.warn("Failed to load categories; continuing with products:", error);
-      return [] as Category[];
-    });
-
-    if (!Array.isArray(products)) {
-      throw new Error("Invalid products response");
-    }
-
-    const zeroStockProducts = products.filter(
-      (product) => product.stock_quantity === 0,
-    );
-
-    const stockResults = await Promise.all(
-      zeroStockProducts.map(async (product) => {
-        try {
-          const variants = await fetchJson<ProductVariant[]>(
-            `${backend}/products/${product.id}/variants`,
-          );
-
-          const available = variants.filter((variant) => variant.is_active);
-
-          return {
-            id: product.id,
-            quantity: available.reduce(
-              (total, variant) => total + variant.stock_quantity,
-              0,
-            ),
-          };
-        } catch {
-          return null;
-        }
-      }),
-    );
-
-    const variantStock: Record<number, number> = {};
-
-    for (const result of stockResults) {
-      if (result) {
-        variantStock[result.id] = result.quantity;
+      if (!Array.isArray(products)) {
+        throw new Error("Invalid products response");
       }
+
+      categories = await fetchCategories(backend).catch((error) => {
+        console.warn("Failed to load categories; continuing with products:", error);
+        return [] as Category[];
+      });
+
+      const zeroStockProducts = products.filter(
+        (product) => product.stock_quantity === 0,
+      );
+
+      const stockResults = await Promise.all(
+        zeroStockProducts.map(async (product) => {
+          try {
+            const variants = await fetchJson<ProductVariant[]>(
+              `${backend}/products/${product.id}/variants`,
+            );
+
+            const available = variants.filter((variant) => variant.is_active);
+
+            return {
+              id: product.id,
+              quantity: available.reduce(
+                (total, variant) => total + variant.stock_quantity,
+                0,
+              ),
+            };
+          } catch {
+            return null;
+          }
+        }),
+      );
+
+      for (const result of stockResults) {
+        if (result) {
+          variantStock[result.id] = result.quantity;
+        }
+      }
+    } catch (error) {
+      console.error("Failed to load homepage data:", error);
+      products = [];
+      categories = [];
+      variantStock = {};
+      initialError = "حصلت مشكلة أثناء تحميل المنتجات. حاول تحديث الصفحة.";
     }
-
-    return (
-      <HomeClient
-        initialProducts={products}
-        initialCategories={categories}
-        initialVariantStock={variantStock}
-        initialError=""
-        initialRetryable={false}
-      />
-    );
-  } catch (error) {
-    console.error("Failed to load homepage data:", error);
-
-    return (
-      <HomeClient
-        initialProducts={[]}
-        initialCategories={[]}
-        initialVariantStock={{}}
-        initialError="حصلت مشكلة أثناء تحميل المنتجات. حاول تحديث الصفحة."
-        initialRetryable={false}
-      />
-    );
   }
+
+  return (
+    <HomeClient
+      initialProducts={products}
+      initialCategories={categories}
+      initialVariantStock={variantStock}
+      initialError={initialError}
+      initialRetryable={false}
+    />
+  );
 }
 
 export default function HomePage() {

@@ -84,7 +84,7 @@ export default function CartPage() {
             await mergeGuestCart();
             if (!cancelled) setPendingGuestCount(0);
           }
-        } catch (err) {
+        } catch {
           if (!cancelled) {
             notify("error", "تعذر دمج سلة الضيف. حاول مرة أخرى.");
           }
@@ -96,7 +96,7 @@ export default function CartPage() {
             setLines(result);
             setCart(result.map((line) => line.item));
           }
-        } catch (err) {
+        } catch {
           if (!cancelled) {
             notify("error", "تعذر تحميل سلة الحساب. حاول تحديث الصفحة.");
           }
@@ -116,7 +116,7 @@ export default function CartPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
     if (loading || mode !== "guest") return;
@@ -218,7 +218,7 @@ export default function CartPage() {
     return () => {
       cancelled = true;
     };
-  }, [cart, loading, mode]);
+  }, [cart, loading, mode, notify]);
 
   async function updateQuantity(key: string, quantity: number) {
     const line = lines.find((entry) => entry.item.key === key);

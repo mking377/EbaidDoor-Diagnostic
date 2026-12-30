@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { getGuestCartCount, loadGuestCart, saveGuestCart, type GuestCartItem } from "@/lib/cart";
 import { getAccessToken } from "@/lib/auth";
 import SiteHeader from "@/components/SiteHeader";
@@ -67,15 +67,6 @@ function money(amount: number) {
   }).format(amount / 100);
 }
 
-function toArray<T>(data: unknown): T[] {
-  if (Array.isArray(data)) return data as T[];
-  if (data && typeof data === "object" && "items" in data) {
-    const items = (data as { items: unknown }).items;
-    if (Array.isArray(items)) return items as T[];
-  }
-  return [];
-}
-
 export default function Home({
   initialProducts,
   initialCategories,
@@ -91,15 +82,17 @@ export default function Home({
 }) {
   const { notify } = useFeedback();
   const router = useRouter();
-  const [products, setProducts] = useState<Product[]>(initialProducts);
-  const [variantStock, setVariantStock] = useState<Record<number, number>>(initialVariantStock);
-  const [categories, setCategories] = useState<Category[]>(initialCategories);
+  const products = initialProducts;
+  const variantStock = initialVariantStock;
+  const categories = initialCategories;
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<GuestCartItem[]>([]);
-  const [loading, setLoading] = useState(Boolean(initialError));
-  const [error, setError] = useState(initialError);
+  const [isPending, startTransition] = useTransition();
   const [recoveryAttempt, setRecoveryAttempt] = useState(0);
+  const loading =
+    isPending || Boolean(initialError && initialRetryable && recoveryAttempt < 3);
+  const error = initialError;
   const [variantProduct, setVariantProduct] = useState<Product | null>(null);
   const [variants, setVariants] = useState<ProductVariant[]>([]);
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
@@ -143,37 +136,13 @@ export default function Home({
   }, []);
 
   useEffect(() => {
-    setProducts(initialProducts);
-    setCategories(initialCategories);
-    setVariantStock(initialVariantStock);
-    setError(initialError);
-
-    if (!initialError) {
-      setLoading(false);
-      setRecoveryAttempt(0);
-    } else {
-      setLoading(true);
-    }
-  }, [initialProducts, initialCategories, initialVariantStock, initialError]);
-
-  useEffect(() => {
     if (!initialError) return;
 
-    if (!initialRetryable) {
-      setLoading(false);
-      return;
-    }
-
-    if (recoveryAttempt >= 3) {
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
+    if (!initialRetryable || recoveryAttempt >= 3) return;
 
     const timer = setTimeout(() => {
       setRecoveryAttempt((attempt) => attempt + 1);
-      router.refresh();
+      startTransition(() => router.refresh());
     }, 4000);
 
     return () => clearTimeout(timer);
@@ -441,8 +410,7 @@ export default function Home({
               type="button"
               onClick={() => {
                 setRecoveryAttempt(0);
-                setLoading(true);
-                router.refresh();
+                startTransition(() => router.refresh());
               }}
               className="mt-4 rounded-xl bg-primary px-5 py-3 font-bold text-white"
             >
