@@ -73,7 +73,7 @@ async function HomePageContent() {
   } else {
     try {
       products = await fetchJson<Product[]>(
-        `${backend}/products?limit=100`,
+        `${backend}/products?limit=8`,
       );
 
       if (!Array.isArray(products)) {

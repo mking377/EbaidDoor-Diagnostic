@@ -15,7 +15,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -200,6 +200,7 @@ def sitemap_data(db: Session = Depends(get_db)):
 def list_products(
     db: Session = Depends(get_db),
     category_id: int | None = Query(default=None, gt=0),
+    search: str | None = Query(default=None, max_length=120),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
 ):
@@ -214,6 +215,18 @@ def list_products(
 
     if category_id is not None:
         query = query.where(Product.categories.any(Category.id == category_id))
+
+    search_term = search.strip() if search else ""
+    if search_term:
+        pattern = f"%{search_term}%"
+        query = query.where(
+            or_(
+                Product.name.ilike(pattern),
+                Product.name_en.ilike(pattern),
+                Product.description.ilike(pattern),
+                Product.description_en.ilike(pattern),
+            )
+        )
 
     query = query.order_by(Product.created_at.desc())
     query = query.offset(skip).limit(limit)

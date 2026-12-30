@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { getGuestCartCount, loadGuestCart, saveGuestCart, type GuestCartItem } from "@/lib/cart";
 import { getAccessToken } from "@/lib/auth";
 import SiteHeader from "@/components/SiteHeader";
@@ -82,9 +82,18 @@ export default function Home({
 }) {
   const { notify } = useFeedback();
   const router = useRouter();
-  const products = initialProducts;
+  const [products, setProducts] = useState(initialProducts);
   const variantStock = initialVariantStock;
   const categories = initialCategories;
+  const [hasMore, setHasMore] = useState(initialProducts.length === 8);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isFiltering, setIsFiltering] = useState(false);
+  const [productsLoadError, setProductsLoadError] = useState("");
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const nextSkipRef = useRef(initialProducts.length);
+  const requestLockRef = useRef(false);
+  const activeRequestRef = useRef<AbortController | null>(null);
+  const didMountFilterEffectRef = useRef(false);
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<GuestCartItem[]>([]);
@@ -148,21 +157,142 @@ export default function Home({
     return () => clearTimeout(timer);
   }, [initialError, initialRetryable, recoveryAttempt, router]);
 
-  const filteredProducts = useMemo(() => {
-    return products.filter((product) => {
-      const matchesCategory =
-        selectedCategory === null ||
-        product.category_ids?.includes(selectedCategory);
+  useEffect(() => {
+    if (!didMountFilterEffectRef.current) {
+      didMountFilterEffectRef.current = true;
+      return;
+    }
 
-      const term = search.trim().toLowerCase();
-      const matchesSearch =
-        !term ||
-        product.name.toLowerCase().includes(term) ||
-        product.description?.toLowerCase().includes(term);
+    activeRequestRef.current?.abort();
+    requestLockRef.current = false;
+    setIsLoadingMore(false);
+    setIsFiltering(true);
+    setProducts([]);
+    setHasMore(false);
+    setProductsLoadError("");
+    nextSkipRef.current = 0;
 
-      return product.is_active && matchesCategory && matchesSearch;
-    });
-  }, [products, selectedCategory, search]);
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ skip: "0", limit: "8" });
+        const term = search.trim();
+
+        if (term) params.set("search", term);
+        if (selectedCategory !== null) {
+          params.set("category_id", String(selectedCategory));
+        }
+
+        const response = await fetch(
+          `/backend-api/products?${params.toString()}`,
+          { cache: "no-store", signal: controller.signal },
+        );
+
+        if (!response.ok) throw new Error("تعذر تحميل المنتجات.");
+
+        const batch = await response.json();
+        if (!Array.isArray(batch)) throw new Error("استجابة غير صحيحة.");
+
+        setProducts(batch);
+        nextSkipRef.current = batch.length;
+        setHasMore(batch.length === 8);
+      } catch {
+        if (controller.signal.aborted) return;
+        setProductsLoadError("تعذر تحميل المنتجات. حاول مرة أخرى.");
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsFiltering(false);
+          activeRequestRef.current = null;
+        }
+      }
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search, selectedCategory]);
+
+  const loadMoreProducts = useCallback(async () => {
+    if (requestLockRef.current || isFiltering || (!hasMore && nextSkipRef.current !== 0)) return;
+
+    requestLockRef.current = true;
+    setIsLoadingMore(true);
+    setProductsLoadError("");
+
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+
+    try {
+      const skip = nextSkipRef.current;
+      const params = new URLSearchParams({
+        skip: String(skip),
+        limit: "8",
+      });
+      const term = search.trim();
+
+      if (term) params.set("search", term);
+      if (selectedCategory !== null) {
+        params.set("category_id", String(selectedCategory));
+      }
+
+      const response = await fetch(
+        `/backend-api/products?${params.toString()}`,
+        { cache: "no-store", signal: controller.signal },
+      );
+
+      if (!response.ok) throw new Error("تعذر تحميل المنتجات.");
+
+      const batch = await response.json();
+      if (!Array.isArray(batch)) throw new Error("استجابة غير صحيحة.");
+
+      if (controller.signal.aborted) return;
+
+      setProducts((current) => {
+        const existingIds = new Set(current.map((product) => product.id));
+        return [
+          ...current,
+          ...batch.filter(
+            (product: Product) => !existingIds.has(product.id),
+          ),
+        ];
+      });
+
+      nextSkipRef.current = skip + batch.length;
+      setHasMore(batch.length === 8);
+    } catch {
+      if (!controller.signal.aborted) {
+        setProductsLoadError("تعذر تحميل المزيد من المنتجات. حاول مرة أخرى.");
+      }
+    } finally {
+      if (activeRequestRef.current === controller) {
+        activeRequestRef.current = null;
+        requestLockRef.current = false;
+        setIsLoadingMore(false);
+      }
+    }
+  }, [hasMore, isFiltering, search, selectedCategory]);
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !hasMore || isFiltering || productsLoadError) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMoreProducts();
+        }
+      },
+      { rootMargin: "500px 0px" },
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, isFiltering, loadMoreProducts, productsLoadError]);
+
+  const filteredProducts = products;
 
   const cartCount = getGuestCartCount(cart);
 
@@ -419,7 +549,7 @@ export default function Home({
           </div>
         )}
 
-        {!loading && !error && filteredProducts.length === 0 && (
+        {!loading && !error && !isFiltering && !productsLoadError && filteredProducts.length === 0 && (
           <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-16 text-center">
             <p className="text-4xl">🛍️</p>
             <h3 className="mt-4 text-lg font-bold">مفيش منتجات ظاهرة حاليًا</h3>
@@ -493,6 +623,33 @@ export default function Home({
             );
           })}
         </div>
+
+        {isLoadingMore && (
+          <p className="py-6 text-center text-sm text-muted" role="status">
+            جاري تحميل المزيد من المنتجات...
+          </p>
+        )}
+
+        {productsLoadError && (
+          <div className="py-6 text-center" role="alert">
+            <p className="text-sm text-muted">{productsLoadError}</p>
+            <button
+              type="button"
+              onClick={() => void loadMoreProducts()}
+              className="mt-3 rounded-xl bg-primary px-5 py-3 font-bold text-white"
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
+
+        {!hasMore && products.length > 0 && (
+          <p className="py-6 text-center text-sm text-muted">
+            وصلت إلى نهاية المنتجات.
+          </p>
+        )}
+
+        {hasMore && <div ref={sentinelRef} className="h-2" aria-hidden="true" />}
       </section>
 
       {variantProduct && (
