@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.routes.auth import AuthenticatedUser
 from app.api.routes.categories import require_admin
@@ -15,6 +15,64 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
+
+
+@router.get("/overview")
+def inventory_overview(
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_admin),
+    search: str | None = Query(default=None, max_length=120),
+    include_inactive: bool = Query(default=False),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+):
+    query = (
+        select(Product)
+        .options(selectinload(Product.variants))
+    )
+    if not include_inactive:
+        query = query.where(Product.is_active.is_(True))
+
+    term = search.strip() if search else ""
+    if term:
+        pattern = f"%{term}%"
+        query = query.where(
+            or_(
+                Product.name.ilike(pattern),
+                Product.name_en.ilike(pattern),
+                Product.sku.ilike(pattern),
+                Product.variants.any(ProductVariant.sku.ilike(pattern)),
+            )
+        )
+
+    products = db.scalars(
+        query.order_by(Product.name.asc(), Product.id.asc())
+        .offset(skip)
+        .limit(limit)
+    ).all()
+
+    return [
+        {
+            "id": product.id,
+            "name": product.name,
+            "sku": product.sku,
+            "stock_quantity": product.stock_quantity,
+            "is_active": product.is_active,
+            "has_variants": bool(product.variants),
+            "variants": [
+                {
+                    "id": variant.id,
+                    "product_id": variant.product_id,
+                    "sku": variant.sku,
+                    "attributes": variant.attributes,
+                    "stock_quantity": variant.stock_quantity,
+                }
+                for variant in product.variants
+                if variant.is_active
+            ],
+        }
+        for product in products
+    ]
 
 
 @router.post(
