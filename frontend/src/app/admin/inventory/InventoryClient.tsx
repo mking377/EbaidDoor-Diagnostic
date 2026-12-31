@@ -63,6 +63,8 @@ export default function AdminInventoryPage() {
   const [mode, setMode] = useState<"movement" | "history" | null>(null);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
   const [movementType, setMovementType] = useState("IN");
   const [quantity, setQuantity] = useState("");
   const [reason, setReason] = useState("");
@@ -149,20 +151,52 @@ export default function AdminInventoryPage() {
   async function openHistory(item: Target) {
     setTarget(item);
     setMovements([]);
+    setHistoryHasMore(false);
     setHistoryLoading(true);
     setMode("history");
     try {
       const url = item.type === "product"
         ? `/backend-api/inventory/products/${item.id}/movements`
         : `/backend-api/inventory/variants/${item.id}/movements`;
-      const response = await fetch(url, { headers: headers(), cache: "no-store" });
+      const params = new URLSearchParams({ skip: "0", limit: "50" });
+      const response = await fetch(`${url}?${params}`, {
+        headers: headers(), cache: "no-store",
+      });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "تعذر تحميل السجل.");
       setMovements(data);
+      setHistoryHasMore(data.length === 50);
     } catch {
       notify("error", "تعذر تحميل سجل الحركات.");
     } finally {
       setHistoryLoading(false);
+    }
+  }
+
+  async function loadMoreHistory() {
+    if (!target || historyLoadingMore || !historyHasMore) return;
+
+    setHistoryLoadingMore(true);
+    try {
+      const url = target.type === "product"
+        ? `/backend-api/inventory/products/${target.id}/movements`
+        : `/backend-api/inventory/variants/${target.id}/movements`;
+      const params = new URLSearchParams({
+        skip: String(movements.length),
+        limit: "50",
+      });
+      const response = await fetch(`${url}?${params}`, {
+        headers: headers(), cache: "no-store",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "تعذر تحميل الحركات الأقدم.");
+
+      setMovements((current) => [...current, ...data]);
+      setHistoryHasMore(data.length === 50);
+    } catch {
+      notify("error", "تعذر تحميل الحركات الأقدم.");
+    } finally {
+      setHistoryLoadingMore(false);
     }
   }
 
@@ -329,7 +363,7 @@ export default function AdminInventoryPage() {
       {mode && target && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3"
           role="presentation"
-          onMouseDown={(event) => { if (event.target === event.currentTarget && !saving && !historyLoading) setMode(null); }}>
+          onMouseDown={(event) => { if (event.target === event.currentTarget && !saving && !historyLoading && !historyLoadingMore) setMode(null); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="inventory-modal-title"
             className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl sm:p-6">
             <div className="flex items-start justify-between gap-3">
@@ -339,7 +373,7 @@ export default function AdminInventoryPage() {
                 </h2>
                 <p className="mt-1 text-sm text-muted">{target.name} · {target.label}</p>
               </div>
-              <button type="button" onClick={() => setMode(null)} disabled={saving || historyLoading} className={secondary}>إغلاق</button>
+              <button type="button" onClick={() => setMode(null)} disabled={saving || historyLoading || historyLoadingMore} className={secondary}>إغلاق</button>
             </div>
 
             {mode === "movement" ? (
@@ -381,6 +415,16 @@ export default function AdminInventoryPage() {
                         {movement.reference && <p className="mt-1 text-xs text-muted">المرجع: {movement.reference}</p>}
                       </article>
                     ))}
+                    {historyHasMore && (
+                      <button
+                        type="button"
+                        onClick={() => void loadMoreHistory()}
+                        disabled={historyLoadingMore}
+                        className={`${secondary} w-full`}
+                      >
+                        {historyLoadingMore ? "جارٍ تحميل حركات أقدم..." : "تحميل حركات أقدم"}
+                      </button>
+                    )}
                   </div>}
               </div>
             )}
