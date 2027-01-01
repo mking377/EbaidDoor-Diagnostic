@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy import select, update, text
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -139,11 +139,11 @@ def checkout(
     db.rollback()
 
     try:
-        db.execute(text("BEGIN IMMEDIATE"))
         cart_items = db.scalars(
             select(CartItem)
             .where(CartItem.user_id == user_id)
             .order_by(CartItem.id)
+            .with_for_update()
         ).all()
 
         existing = db.scalar(
@@ -194,6 +194,24 @@ def checkout(
                 if product is None or not product.is_active:
                     raise HTTPException(409, "Cart product is unavailable")
 
+                if product.category_id == 1:
+                    direction = variant.attributes.get("الاتجاه")
+                    expected_sku = (
+                        f"{product.sku}-R" if direction == "يمين"
+                        else f"{product.sku}-L" if direction == "شمال"
+                        else None
+                    )
+
+                    if (
+                        direction not in {"يمين", "شمال"}
+                        or variant.attributes != {"الاتجاه": direction}
+                        or variant.sku != expected_sku
+                    ):
+                        raise HTTPException(
+                            409,
+                            "Cart contains a non-canonical armored door variant",
+                        )
+
                 target = ProductVariant
                 target_id = variant.id
                 old_stock = variant.stock_quantity
@@ -211,6 +229,12 @@ def checkout(
                 product = db.get(Product, cart_item.product_id)
                 if product is None or not product.is_active:
                     raise HTTPException(409, "Cart product is unavailable")
+
+                if product.category_id == 1:
+                    raise HTTPException(
+                        409,
+                        "Select an armored door direction before checkout",
+                    )
 
                 if product.variants:
                     raise HTTPException(
@@ -390,7 +414,6 @@ def update_order_status(
     db.rollback()
 
     try:
-        db.execute(text("BEGIN IMMEDIATE"))
         order = load_order(db, order_id)
 
         transitions = {

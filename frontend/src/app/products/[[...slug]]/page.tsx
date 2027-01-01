@@ -14,6 +14,7 @@ type Product = {
   price: number;
   compare_at_price?: number | null;
   stock_quantity: number;
+  total_stock_quantity: number;
   image_url?: string | null;
   images?: {
     id: number;
@@ -199,9 +200,7 @@ function buildProductSchema(product: Product, variants: ProductVariant[]) {
     .filter((price) => Number.isFinite(price) && price > 0);
 
   const hasVariantOffers = variantPrices.length > 0;
-  const inStock = hasVariantOffers
-    ? activeVariants.some((variant) => variant.stock_quantity > 0)
-    : product.stock_quantity > 0;
+  const inStock = product.total_stock_quantity > 0;
 
   const priceCurrency = /^[A-Z]{3}$/.test(product.currency)
     ? product.currency

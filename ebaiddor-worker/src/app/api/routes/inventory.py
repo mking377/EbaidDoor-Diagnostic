@@ -12,9 +12,239 @@ from app.schemas import (
     InventoryMovementResponse,
     ProductResponse,
     ProductVariantResponse,
+    DirectionalStockAllocation,
 )
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
+
+
+@router.post("/products/{product_id}/allocate-directions")
+def allocate_directional_stock(
+    product_id: int,
+    data: DirectionalStockAllocation,
+    db: Session = Depends(get_db),
+    admin: AuthenticatedUser = Depends(require_admin),
+):
+    total = data.right_quantity + data.left_quantity
+    allocation_reference = f"direction-allocation:{product_id}:{data.request_id}"
+
+    try:
+        product = db.scalar(
+            select(Product)
+            .where(Product.id == product_id)
+            .with_for_update()
+        )
+        if product is None:
+            raise HTTPException(status_code=404, detail="Product not found")
+
+        if product.category_id != 1:
+            raise HTTPException(
+                status_code=409,
+                detail="Directional allocation is only available for armored doors",
+            )
+
+        variants = db.scalars(
+            select(ProductVariant)
+            .where(
+                ProductVariant.product_id == product_id,
+                ProductVariant.is_active.is_(True),
+            )
+            .with_for_update()
+        ).all()
+
+        directions = {}
+        for variant in variants:
+            direction = variant.attributes.get("الاتجاه")
+            expected_sku = (
+                f"{product.sku}-R" if direction == "يمين"
+                else f"{product.sku}-L" if direction == "شمال"
+                else None
+            )
+
+            if (
+                direction not in ("يمين", "شمال")
+                or variant.attributes != {"الاتجاه": direction}
+                or variant.sku != expected_sku
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Unexpected or non-canonical active variant on armored door",
+                )
+
+            if direction in directions:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Duplicate directional variants found",
+                )
+            directions[direction] = variant
+
+        if set(directions) != {"يمين", "شمال"}:
+            raise HTTPException(
+                status_code=409,
+                detail="Both active right and left variants are required",
+            )
+
+        previous_movements = db.scalars(
+            select(InventoryMovement).where(
+                InventoryMovement.reference == allocation_reference,
+            )
+        ).all()
+
+        previous_out = [
+            movement
+            for movement in previous_movements
+            if movement.product_id == product_id
+            and movement.variant_id is None
+            and movement.movement_type == "OUT"
+        ]
+
+        if previous_movements:
+            expected_in = {
+                directions["يمين"].id: data.right_quantity,
+                directions["شمال"].id: data.left_quantity,
+            }
+            expected_in = {
+                variant_id: quantity
+                for variant_id, quantity in expected_in.items()
+                if quantity > 0
+            }
+
+            actual_in = {}
+            valid_movements = len(previous_out) == 1
+
+            for movement in previous_movements:
+                if (
+                    movement.movement_type == "IN"
+                    and movement.product_id is None
+                    and movement.variant_id in expected_in
+                ):
+                    actual_in[movement.variant_id] = (
+                        actual_in.get(movement.variant_id, 0)
+                        + movement.quantity
+                    )
+                elif not (
+                    movement.movement_type == "OUT"
+                    and movement.product_id == product_id
+                    and movement.variant_id is None
+                ):
+                    valid_movements = False
+
+            if (
+                not valid_movements
+                or len(previous_movements) != 1 + len(expected_in)
+                or actual_in != expected_in
+                or previous_out[0].quantity != total
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Previous allocation record is incomplete or does not match this request",
+                )
+
+            return {
+                "product_id": product_id,
+                "allocated_quantity": total,
+                "stock_quantity": product.stock_quantity,
+                "right_stock_quantity": directions["يمين"].stock_quantity,
+                "left_stock_quantity": directions["شمال"].stock_quantity,
+            }
+
+        result = db.execute(
+            update(Product)
+            .where(
+                Product.id == product_id,
+                Product.stock_quantity >= total,
+            )
+            .values(stock_quantity=Product.stock_quantity - total)
+            .returning(Product.stock_quantity)
+            .execution_options(synchronize_session=False)
+        )
+        new_base_stock = result.scalar_one_or_none()
+
+        if new_base_stock is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Allocation exceeds available general stock",
+            )
+
+        new_variant_stocks = {}
+
+        for direction, quantity in (
+            ("يمين", data.right_quantity),
+            ("شمال", data.left_quantity),
+        ):
+            variant = directions[direction]
+
+            if quantity == 0:
+                new_variant_stocks[direction] = variant.stock_quantity
+                continue
+
+            update_result = db.execute(
+                update(ProductVariant)
+                .where(
+                    ProductVariant.id == variant.id,
+                    ProductVariant.is_active.is_(True),
+                )
+                .values(
+                    stock_quantity=ProductVariant.stock_quantity + quantity
+                )
+                .returning(ProductVariant.stock_quantity)
+                .execution_options(synchronize_session=False)
+            )
+            new_stock = update_result.scalar_one_or_none()
+
+            if new_stock is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Could not allocate stock to {direction}",
+                )
+
+            new_variant_stocks[direction] = new_stock
+
+            db.add(
+                InventoryMovement(
+                    product_id=None,
+                    variant_id=variant.id,
+                    movement_type="IN",
+                    quantity=quantity,
+                    previous_quantity=new_stock - quantity,
+                    new_quantity=new_stock,
+                    reason=data.reason,
+                    reference=allocation_reference,
+                    created_by=admin.id,
+                )
+            )
+
+        db.add(
+            InventoryMovement(
+                product_id=product_id,
+                variant_id=None,
+                movement_type="OUT",
+                quantity=total,
+                previous_quantity=new_base_stock + total,
+                new_quantity=new_base_stock,
+                reason=data.reason,
+                reference=allocation_reference,
+                created_by=admin.id,
+            )
+        )
+
+        db.commit()
+
+        return {
+            "product_id": product_id,
+            "allocated_quantity": total,
+            "stock_quantity": new_base_stock,
+            "right_stock_quantity": new_variant_stocks["يمين"],
+            "left_stock_quantity": new_variant_stocks["شمال"],
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
 
 
 @router.get("/overview")
@@ -208,6 +438,7 @@ def list_low_stock_products(
 ):
     query = (
         select(Product)
+        .options(selectinload(Product.variants))
         .where(
             Product.is_active.is_(True),
             Product.stock_quantity <= threshold,

@@ -269,6 +269,31 @@ class Product(Base):
         return [self.category_id] + sorted(category.id for category in self.categories if category.id != self.category_id)
     brand: Mapped["Brand | None"] = relationship("Brand", back_populates="products")
     variants: Mapped[list["ProductVariant"]] = relationship("ProductVariant", back_populates="product", cascade="all, delete-orphan")
+
+    @property
+    def total_stock_quantity(self) -> int:
+        if self.category_id == 1:
+            return self.stock_quantity + sum(
+                variant.stock_quantity
+                for variant in self.variants
+                if variant.is_active
+                and (
+                    (
+                        variant.attributes == {"الاتجاه": "يمين"}
+                        and variant.sku == f"{self.sku}-R"
+                    )
+                    or (
+                        variant.attributes == {"الاتجاه": "شمال"}
+                        and variant.sku == f"{self.sku}-L"
+                    )
+                )
+            )
+
+        return self.stock_quantity + sum(
+            variant.stock_quantity
+            for variant in self.variants
+            if variant.is_active
+        )
     images: Mapped[list["ProductImage"]] = relationship(
         back_populates="product", cascade="all, delete-orphan",
         order_by="(ProductImage.sort_order, ProductImage.id)",

@@ -32,6 +32,7 @@ type Product = {
   price: number;
   compare_at_price?: number | null;
   stock_quantity: number;
+  total_stock_quantity: number;
   image_url?: string | null;
   images?: ProductImage[];
   is_active: boolean;
@@ -564,9 +565,13 @@ useEffect(() => {
             <div className="mb-6 flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
               <span className="text-sm font-bold">حالة التوفر</span>
               <span className={`text-sm font-black ${
-                availableStock > 0 ? "text-primary" : "text-[var(--accent)]"
+                (product.total_stock_quantity ?? product.stock_quantity) > 0
+                  ? "text-primary"
+                  : "text-[var(--accent)]"
               }`}>
-                {availableStock > 0 ? `متاح ${availableStock} قطع` : "غير متوفر حاليًا"}
+                {(product.total_stock_quantity ?? product.stock_quantity) > 0
+                  ? `متاح ${product.total_stock_quantity ?? product.stock_quantity} قطع`
+                  : "غير متوفر حاليًا"}
               </span>
             </div>
 

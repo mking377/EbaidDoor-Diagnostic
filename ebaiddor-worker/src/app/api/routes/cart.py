@@ -26,8 +26,23 @@ def resolve_target(db: Session, product_id: int | None, variant_id: int | None):
         if product is None or not product.is_active:
             raise HTTPException(404, "Active product not found")
 
-        if product.category_id == 1 and variant.attributes.get("الاتجاه") not in {"يمين", "شمال"}:
-            raise HTTPException(409, "Select a valid armored door direction")
+        if product.category_id == 1:
+            direction = variant.attributes.get("الاتجاه")
+            expected_sku = (
+                f"{product.sku}-R" if direction == "يمين"
+                else f"{product.sku}-L" if direction == "شمال"
+                else None
+            )
+
+            if (
+                direction not in {"يمين", "شمال"}
+                or variant.attributes != {"الاتجاه": direction}
+                or variant.sku != expected_sku
+            ):
+                raise HTTPException(
+                    409,
+                    "Select a valid canonical armored door direction",
+                )
 
         return product, variant
 
@@ -175,6 +190,8 @@ def update_item(
     )
     if item is None:
         raise HTTPException(404, "Cart item not found")
+
+    resolve_target(db, item.product_id, item.variant_id)
 
     item.quantity = data.quantity
     db.commit()

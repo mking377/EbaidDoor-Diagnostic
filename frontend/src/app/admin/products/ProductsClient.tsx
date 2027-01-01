@@ -10,10 +10,53 @@ import { useFeedback } from "@/components/FeedbackProvider";
 
 type Category = { id: number; name: string };
 type Brand = { id: number; name: string };
+type ProductVariant = {
+  id: number;
+  sku: string;
+  attributes: Record<string, string>;
+  stock_quantity: number;
+  is_active: boolean;
+};
+
+function findCanonicalDirectionVariant(
+  variants: ProductVariant[],
+  productSku: string,
+  direction: "يمين" | "شمال"
+): ProductVariant | undefined {
+  const suffix = direction === "يمين" ? "-R" : "-L";
+  const matches = variants.filter(
+    (variant) => variant.attributes?.["الاتجاه"] === direction
+  );
+
+  if (matches.length > 1) {
+    throw new Error(`يوجد أكثر من سجل لاتجاه ${direction}.`);
+  }
+
+  const variant = matches[0];
+  if (!variant) return undefined;
+
+  if (
+    JSON.stringify(variant.attributes) !==
+      JSON.stringify({ "الاتجاه": direction }) ||
+    variant.sku !== `${productSku}${suffix}`
+  ) {
+    throw new Error(
+      `سجل اتجاه ${direction} قديم أو غير مطابق لـ SKU المنتج. يلزم مراجعته قبل تعديل المخزون.`
+    );
+  }
+
+  if (!variant.is_active) {
+    throw new Error(
+      `اتجاه ${direction} موجود لكنه غير نشط. يلزم مراجعته قبل تعديل المخزون.`
+    );
+  }
+
+  return variant;
+}
 type Product = {
   id: number; name: string; slug: string; sku: string;
   description?: string | null; name_en?: string | null; description_en?: string | null; price: number;
-  compare_at_price?: number | null; stock_quantity: number;
+  compare_at_price?: number | null; stock_quantity: number; total_stock_quantity: number;
   category_id: number; category_ids?: number[];
   brand_id?: number | null; image_url?: string | null;
   images?: ProductImage[];
@@ -95,6 +138,10 @@ const emptyForm = {
   name: "", name_en: "", sku: "", description: "", description_en: "",
   price: "", compare_at_price: "", category_id: "",
   brand_id: "", image_url: "", stock_quantity: "0",
+  right_stock_quantity: "0",
+  left_stock_quantity: "0",
+  allocate_right_quantity: "0",
+  allocate_left_quantity: "0",
 };
 
 export default function AdminProductsPage() {
@@ -108,13 +155,77 @@ export default function AdminProductsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [pendingArmoredVariantsProductId, setPendingArmoredVariantsProductId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [selectedImages, setSelectedImages] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
   const imageSelectionRequest = useRef(0);
   const imageProcessing = useRef(false);
+  const allocationRequest = useRef<{
+    key: string;
+    requestId: string;
+    productId: number;
+    rightStock: number;
+    leftStock: number;
+    allocateRight: number;
+    allocateLeft: number;
+  } | null>(null);
   const [existingImages, setExistingImages] = useState<ProductImage[]>([]);
+
+  useEffect(() => {
+    const storageKey = "ebaiddor:directional-allocation-pending";
+    const savedRequest = sessionStorage.getItem(storageKey);
+
+    if (!savedRequest) return;
+
+    try {
+      const parsed = JSON.parse(savedRequest) as {
+        key?: unknown;
+        requestId?: unknown;
+        productId?: unknown;
+        rightStock?: unknown;
+        leftStock?: unknown;
+        allocateRight?: unknown;
+        allocateLeft?: unknown;
+      };
+
+      const quantities = [
+        parsed.rightStock,
+        parsed.leftStock,
+        parsed.allocateRight,
+        parsed.allocateLeft,
+      ];
+
+      if (
+        typeof parsed.key === "string" &&
+        typeof parsed.requestId === "string" &&
+        typeof parsed.productId === "number" &&
+        Number.isSafeInteger(parsed.productId) &&
+        parsed.productId > 0 &&
+        quantities.every(
+          (value) =>
+            typeof value === "number" &&
+            Number.isSafeInteger(value) &&
+            value >= 0
+        ) &&
+        ((parsed.allocateRight as number) > 0 ||
+          (parsed.allocateLeft as number) > 0)
+      ) {
+        allocationRequest.current = {
+          key: parsed.key,
+          requestId: parsed.requestId,
+          productId: parsed.productId,
+          rightStock: parsed.rightStock as number,
+          leftStock: parsed.leftStock as number,
+          allocateRight: parsed.allocateRight as number,
+          allocateLeft: parsed.allocateLeft as number,
+        };
+      } else {
+        sessionStorage.removeItem(storageKey);
+      }
+    } catch {
+      sessionStorage.removeItem(storageKey);
+    }
+  }, []);
   const [primaryChoice, setPrimaryChoice] = useState("");
 
   useEffect(() => {
@@ -178,7 +289,7 @@ export default function AdminProductsPage() {
     setShowForm(true);
   }
 
-  function startEdit(product: Product) {
+  async function startEdit(product: Product) {
     imageSelectionRequest.current += 1;
     imageProcessing.current = false;
     setEditing(product.id);
@@ -187,6 +298,39 @@ export default function AdminProductsPage() {
     setExistingImages(product.images || []);
     const currentPrimary = (product.images || []).find((image) => image.is_primary);
     setPrimaryChoice(currentPrimary ? `existing:${currentPrimary.id}` : "");
+
+    let rightStock = 0;
+    let leftStock = 0;
+
+    if (product.category_id === 1) {
+      try {
+        const response = await fetch(
+          `/backend-api/products/${product.id}/variants/admin`,
+          { headers: headers(), cache: "no-store" }
+        );
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        const productVariants: ProductVariant[] = await response.json();
+        rightStock =
+          findCanonicalDirectionVariant(productVariants, product.sku, "يمين")
+            ?.stock_quantity ?? 0;
+        leftStock =
+          findCanonicalDirectionVariant(productVariants, product.sku, "شمال")
+            ?.stock_quantity ?? 0;
+      } catch (error) {
+        console.error("Failed to load product direction stocks:", error);
+        window.alert("تعذر تحميل مخزون اتجاهي الباب. حاول فتح التعديل مرة أخرى.");
+        return;
+      }
+    }
+    const pendingAllocation =
+      allocationRequest.current?.productId === product.id
+        ? allocationRequest.current
+        : null;
+
     setForm({
       name: product.name,
       name_en: product.name_en || "",
@@ -198,13 +342,41 @@ export default function AdminProductsPage() {
       category_id: String(product.category_ids?.[0] ?? product.category_id),
       brand_id: product.brand_id ? String(product.brand_id) : "",
       image_url: product.image_url || "",
-      stock_quantity: "0",
+      stock_quantity: String(product.stock_quantity),
+      right_stock_quantity: String(pendingAllocation?.rightStock ?? rightStock),
+      left_stock_quantity: String(pendingAllocation?.leftStock ?? leftStock),
+      allocate_right_quantity: String(pendingAllocation?.allocateRight ?? 0),
+      allocate_left_quantity: String(pendingAllocation?.allocateLeft ?? 0),
     });
     setShowForm(true);
   }
 
   function updateField(field: keyof typeof emptyForm, value: string) {
     setForm((old) => ({ ...old, [field]: value }));
+  }
+
+  async function adjustInventoryStock(
+    target: { product_id: number } | { variant_id: number },
+    delta: number,
+    reason: string,
+  ) {
+    if (delta === 0) return;
+
+    const response = await fetch("/backend-api/inventory/movements", {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({
+        ...target,
+        movement_type: "ADJUSTMENT",
+        quantity: delta,
+        reason,
+      }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.detail || "تعذر تعديل رصيد المخزون.");
+    }
   }
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -227,6 +399,24 @@ export default function AdminProductsPage() {
         throw new Error("سعر المقارنة غير صحيح.");
       }
 
+      const parseStock = (value: string, label: string) => {
+        const quantity = Number(value);
+        if (!Number.isSafeInteger(quantity) || quantity < 0) {
+          throw new Error(`${label}: أدخل عددًا صحيحًا غير سالب.`);
+        }
+        return quantity;
+      };
+
+      const internalStock = parseStock(form.stock_quantity, "مخزون المنتج");
+      const rightStock = parseStock(form.right_stock_quantity, "مخزون اليمين");
+      const leftStock = parseStock(form.left_stock_quantity, "مخزون الشمال");
+      const allocateRight = parseStock(form.allocate_right_quantity, "توزيع اليمين");
+      const allocateLeft = parseStock(form.allocate_left_quantity, "توزيع الشمال");
+
+      if (categoryId !== 1 && (allocateRight > 0 || allocateLeft > 0)) {
+        throw new Error("توزيع المخزون العام متاح للأبواب المصفحة فقط.");
+      }
+
       const payload = {
         name: form.name.trim(),
         name_en: form.name_en.trim() || null,
@@ -239,9 +429,7 @@ export default function AdminProductsPage() {
         brand_id: form.brand_id ? Number(form.brand_id) : null,
         image_url: form.image_url.trim() || null,
         ...(editing === null ? {
-          stock_quantity: categoryId === 1
-            ? 0
-            : Math.max(0, Math.floor(Number(form.stock_quantity) || 0)),
+          stock_quantity: categoryId === 1 ? 0 : internalStock,
         } : {}),
       };
 
@@ -258,73 +446,225 @@ export default function AdminProductsPage() {
 
       const productId = editing ?? data.id;
 
-      if (
-        categoryId === 1 &&
-        (editing === null || pendingArmoredVariantsProductId === productId)
-      ) {
-        if (!productId) {
-          throw new Error("تم حفظ المنتج لكن تعذر تحديد رقمه لإنشاء الاتجاهات.");
-        }
+      if (!productId) {
+        throw new Error("تم حفظ المنتج لكن تعذر تحديد رقمه.");
+      }
 
+      if (categoryId === 1) {
         try {
           const variantsResponse = await fetch(
-            `/backend-api/products/${productId}/variants`,
+            `/backend-api/products/${productId}/variants/admin`,
             { headers: headers(), cache: "no-store" }
           );
           const existingVariants = await variantsResponse.json().catch(() => []);
-          if (!variantsResponse.ok) {
+          if (!variantsResponse.ok || !Array.isArray(existingVariants)) {
             throw new Error("تعذر التحقق من اتجاهات المنتج.");
           }
 
-          const directions = [
-            { value: "يمين", suffix: "-R" },
-            { value: "شمال", suffix: "-L" },
+          const directions: {
+            value: "يمين" | "شمال";
+            suffix: string;
+            quantity: number;
+          }[] = [
+            { value: "يمين", suffix: "-R", quantity: rightStock },
+            { value: "شمال", suffix: "-L", quantity: leftStock },
           ];
 
           for (const direction of directions) {
-            const exists = existingVariants.some(
-              (variant: { attributes?: Record<string, string> }) =>
-                variant.attributes?.["الاتجاه"] === direction.value
+            const baseSku = String(data.sku || form.sku).trim();
+            if (!baseSku) {
+              throw new Error("تعذر تحديد SKU لإنشاء اتجاه الباب.");
+            }
+
+            const canonicalVariant = findCanonicalDirectionVariant(
+              existingVariants,
+              baseSku,
+              direction.value
             );
 
-            if (exists) continue;
+            if (!canonicalVariant) {
+              const variantResponse = await fetch(
+                `/backend-api/products/${productId}/variants`,
+                {
+                  method: "POST",
+                  headers: headers(),
+                  body: JSON.stringify({
+                    sku: `${baseSku.slice(0, 78)}${direction.suffix}`,
+                    attributes: { "الاتجاه": direction.value },
+                    stock_quantity: 0,
+                    is_active: true,
+                  }),
+                }
+              );
 
-            const baseSku = String(data.sku || "").trim();
-            if (!baseSku) {
-              throw new Error("تم حفظ المنتج لكن لم يرجع كود SKU من الخادم.");
+              const variantData = await variantResponse.json().catch(() => ({}));
+              if (!variantResponse.ok) {
+                throw new Error(
+                  variantData.detail || `تعذر إنشاء اتجاه ${direction.value}.`
+                );
+              }
             }
-            const variantPayload = {
-              sku: `${baseSku.slice(0, 78)}${direction.suffix}`,
-              attributes: { "الاتجاه": direction.value },
-              stock_quantity: 0,
-              is_active: true,
-            };
+          }
 
-            const variantResponse = await fetch(
-              `/backend-api/products/${productId}/variants`,
+          const allocationKey = JSON.stringify([
+            productId,
+            rightStock,
+            leftStock,
+            allocateRight,
+            allocateLeft,
+          ]);
+
+          if (
+            allocationRequest.current &&
+            allocationRequest.current.key !== allocationKey
+          ) {
+            throw new Error(
+              "يوجد توزيع سابق لم تكتمل معالجته. أعد المحاولة بنفس الأرصدة والكميات أولًا."
+            );
+          }
+
+          if (allocateRight > 0 || allocateLeft > 0) {
+            if (!allocationRequest.current) {
+              const pendingRequest = {
+                key: allocationKey,
+                requestId: crypto.randomUUID(),
+                productId,
+                rightStock,
+                leftStock,
+                allocateRight,
+                allocateLeft,
+              };
+
+              sessionStorage.setItem(
+                "ebaiddor:directional-allocation-pending",
+                JSON.stringify(pendingRequest),
+              );
+              allocationRequest.current = pendingRequest;
+            }
+
+            const pendingRequest = allocationRequest.current;
+
+            if (pendingRequest.productId !== productId) {
+              throw new Error("معرّف المنتج لا يطابق عملية التوزيع المعلّقة.");
+            }
+
+            const allocationResponse = await fetch(
+              `/backend-api/inventory/products/${productId}/allocate-directions`,
               {
                 method: "POST",
                 headers: headers(),
-                body: JSON.stringify(variantPayload),
+                body: JSON.stringify({
+                  request_id: pendingRequest.requestId,
+                  right_quantity: pendingRequest.allocateRight,
+                  left_quantity: pendingRequest.allocateLeft,
+                  reason: "توزيع يدوي من المخزون العام إلى اتجاهات الباب",
+                }),
               }
             );
-            const variantData = await variantResponse.json().catch(() => ({}));
-            if (!variantResponse.ok) {
+
+            const allocationData = await allocationResponse.json().catch(() => ({}));
+            if (!allocationResponse.ok) {
               throw new Error(
-                variantData.detail || `تعذر إنشاء اتجاه ${direction.value}.`
+                allocationData.detail || "تعذر توزيع المخزون العام على الاتجاهات."
               );
             }
           }
 
-          setPendingArmoredVariantsProductId(null);
+          const refreshedResponse = await fetch(
+            `/backend-api/products/${productId}/variants/admin`,
+            { headers: headers(), cache: "no-store" }
+          );
+          const refreshedVariants = await refreshedResponse.json().catch(() => []);
+          if (!refreshedResponse.ok || !Array.isArray(refreshedVariants)) {
+            throw new Error("تعذر قراءة أرصدة الاتجاهات بعد التوزيع.");
+          }
+
+          const pendingAllocation = allocationRequest.current;
+          const allocationBaseline =
+            pendingAllocation && pendingAllocation.productId === productId
+              ? pendingAllocation
+              : {
+                  rightStock,
+                  leftStock,
+                  allocateRight,
+                  allocateLeft,
+                };
+
+          const finalStocks = {
+            right:
+              allocationBaseline.rightStock +
+              allocationBaseline.allocateRight,
+            left:
+              allocationBaseline.leftStock +
+              allocationBaseline.allocateLeft,
+          };
+
+          if (
+            !Number.isSafeInteger(finalStocks.right) ||
+            !Number.isSafeInteger(finalStocks.left)
+          ) {
+            throw new Error("إجمالي مخزون أحد الاتجاهين أكبر من الحد المسموح.");
+          }
+
+          for (const direction of directions) {
+            const variant = findCanonicalDirectionVariant(
+              refreshedVariants,
+              String(data.sku || form.sku).trim(),
+              direction.value
+            );
+
+            if (!variant) {
+              throw new Error(`تعذر تحديد رصيد اتجاه ${direction.value} بدقة.`);
+            }
+            const targetQuantity =
+              direction.value === "يمين" ? finalStocks.right : finalStocks.left;
+            const delta = targetQuantity - variant.stock_quantity;
+
+            await adjustInventoryStock(
+              { variant_id: variant.id },
+              delta,
+              "تعديل رصيد اتجاه الباب من إدارة المنتجات"
+            );
+          }
+
+          setForm((current) => ({
+            ...current,
+            right_stock_quantity: String(finalStocks.right),
+            left_stock_quantity: String(finalStocks.left),
+            allocate_right_quantity: "0",
+            allocate_left_quantity: "0",
+          }));
+          sessionStorage.removeItem(
+            "ebaiddor:directional-allocation-pending",
+          );
+          allocationRequest.current = null;
         } catch (error) {
           setEditing(productId);
-          setForm((current) => ({ ...current, sku: data.sku }));
-          setPendingArmoredVariantsProductId(productId);
           throw new Error(
-            `تم حفظ المنتج، لكن لم يكتمل إنشاء اتجاهي اليمين والشمال. ${error instanceof Error ? error.message : ""} أعد الحفظ لاستكمال الاتجاه الناقص.`
+            `تم حفظ بيانات المنتج، لكن لم يكتمل تحديث مخزون الاتجاهات. ${
+              error instanceof Error ? error.message : ""
+            } يمكنك إعادة الحفظ بنفس كميات التوزيع لاستكمال العملية.`
           );
         }
+
+      } else if (editing !== null) {
+        const currentResponse = await fetch(
+          `/backend-api/products/${productId}`,
+          { headers: headers(), cache: "no-store" }
+        );
+        const currentProduct = await currentResponse.json().catch(() => ({}));
+
+        if (!currentResponse.ok) {
+          throw new Error("تعذر قراءة المخزون الحالي للمنتج الداخلي.");
+        }
+
+        const delta = internalStock - currentProduct.stock_quantity;
+
+        await adjustInventoryStock(
+          { product_id: productId },
+          delta,
+          "تعديل مخزون المنتج الداخلي من إدارة المنتجات"
+        );
       }
 
       if (selectedImages.length > 0) {
@@ -547,16 +887,35 @@ export default function AdminProductsPage() {
               {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
-          {editing === null && Number(form.category_id) === 1 ? (
-            <p className="rounded-xl border border-[var(--border)] p-3 text-sm text-muted md:col-span-2">
-              سيتم إنشاء اتجاهي اليمين والشمال تلقائيًا بمخزون صفر.
-              أضف مخزون كل اتجاه لاحقًا من شاشة إدارة المخزون.
-            </p>
-          ) : editing === null ? (
-            <label className="text-sm">الكمية الافتتاحية
+          {Number(form.category_id) === 1 ? (
+            <>
+              <label className="text-sm">مخزون اتجاه اليمين
+                <input type="number" min="0" step="1" value={form.right_stock_quantity} onChange={(e) => updateField("right_stock_quantity", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
+              </label>
+              <label className="text-sm">مخزون اتجاه الشمال
+                <input type="number" min="0" step="1" value={form.left_stock_quantity} onChange={(e) => updateField("left_stock_quantity", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
+              </label>
+              {editing !== null && (
+                <>
+                  <div className="rounded-xl border border-[var(--border)] p-3 text-sm md:col-span-2">
+                    المخزون العام غير الموزع: <strong>{Number(form.stock_quantity).toLocaleString("ar-EG")}</strong>
+                  </div>
+                  <p className="text-sm font-bold md:col-span-2">توزيع من المخزون العام إلى الاتجاهات</p>
+                  <label className="text-sm">كمية تُضاف إلى اليمين
+                    <input type="number" min="0" step="1" value={form.allocate_right_quantity} onChange={(e) => updateField("allocate_right_quantity", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
+                  </label>
+                  <label className="text-sm">كمية تُضاف إلى الشمال
+                    <input type="number" min="0" step="1" value={form.allocate_left_quantity} onChange={(e) => updateField("allocate_left_quantity", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
+                  </label>
+                  <p className="text-xs text-muted md:col-span-2">التوزيع يخصم الكميات المحددة من المخزون العام ويضيفها إلى الاتجاهات، ويظل أي رصيد غير موزع كما هو.</p>
+                </>
+              )}
+            </>
+          ) : (
+            <label className="text-sm">مخزون المنتج
               <input type="number" min="0" step="1" value={form.stock_quantity} onChange={(e) => updateField("stock_quantity", e.target.value)} className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3" />
             </label>
-          ) : null}
+          )}
           <div className="text-sm md:col-span-2">
             <label className="block font-bold">معرض صور المنتج</label>
             {existingImages.length > 0 && (
@@ -683,7 +1042,7 @@ export default function AdminProductsPage() {
               <h2 className="font-black">{product.name}</h2>
               <p className="mt-1 text-xs text-muted">SKU: {product.sku} · ID: {product.id}</p>
               <p className="mt-1 text-sm">{(product.price / 100).toLocaleString("ar-EG")} ج.م</p>
-              <p className="mt-1 text-xs text-muted">{product.is_active ? "نشط" : "متوقف"} · مخزون المنتج: {product.stock_quantity}</p>
+              <p className="mt-1 text-xs text-muted">{product.is_active ? "نشط" : "متوقف"} · مخزون المنتج: {product.total_stock_quantity}</p>
             </div>
             <div className="flex gap-2">
               <button onClick={() => startEdit(product)} className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-bold">تعديل</button>

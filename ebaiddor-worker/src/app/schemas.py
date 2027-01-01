@@ -220,6 +220,7 @@ class ProductResponse(BaseModel):
     compare_at_price: int | None
     currency: str
     stock_quantity: int
+    total_stock_quantity: int
     image_url: str | None
     images: list[ProductImageResponse] = Field(default_factory=list)
     is_active: bool
@@ -310,6 +311,27 @@ class ProductVariantResponse(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+class DirectionalStockAllocation(BaseModel):
+    request_id: str = Field(
+        min_length=36,
+        max_length=36,
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    )
+    right_quantity: StrictInt = Field(default=0, ge=0)
+    left_quantity: StrictInt = Field(default=0, ge=0)
+    reason: str = Field(
+        default="Manual allocation to door directions",
+        min_length=3,
+        max_length=500,
+    )
+
+    @model_validator(mode="after")
+    def validate_allocation(self):
+        if self.right_quantity + self.left_quantity <= 0:
+            raise ValueError("At least one allocation quantity must be positive")
+        return self
 
 
 class InventoryMovementCreate(BaseModel):

@@ -6,12 +6,6 @@ import HomeClient, {
   type Product,
 } from "./HomeClient";
 
-type ProductVariant = {
-  id: number;
-  is_active: boolean;
-  stock_quantity: number;
-};
-
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetchWithRetry(
     url,
@@ -65,7 +59,6 @@ async function HomePageContent() {
 
   let products: Product[] = [];
   let categories: Category[] = [];
-  let variantStock: Record<number, number> = {};
   let initialError = "";
 
   if (!backend) {
@@ -85,42 +78,10 @@ async function HomePageContent() {
         return [] as Category[];
       });
 
-      const zeroStockProducts = products.filter(
-        (product) => product.stock_quantity === 0,
-      );
-
-      const stockResults = await Promise.all(
-        zeroStockProducts.map(async (product) => {
-          try {
-            const variants = await fetchJson<ProductVariant[]>(
-              `${backend}/products/${product.id}/variants`,
-            );
-
-            const available = variants.filter((variant) => variant.is_active);
-
-            return {
-              id: product.id,
-              quantity: available.reduce(
-                (total, variant) => total + variant.stock_quantity,
-                0,
-              ),
-            };
-          } catch {
-            return null;
-          }
-        }),
-      );
-
-      for (const result of stockResults) {
-        if (result) {
-          variantStock[result.id] = result.quantity;
-        }
-      }
     } catch (error) {
       console.error("Failed to load homepage data:", error);
       products = [];
       categories = [];
-      variantStock = {};
       initialError = "حصلت مشكلة أثناء تحميل المنتجات. حاول تحديث الصفحة.";
     }
   }
@@ -129,7 +90,6 @@ async function HomePageContent() {
     <HomeClient
       initialProducts={products}
       initialCategories={categories}
-      initialVariantStock={variantStock}
       initialError={initialError}
       initialRetryable={false}
     />

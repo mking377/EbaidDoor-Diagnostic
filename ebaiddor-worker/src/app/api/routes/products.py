@@ -209,6 +209,7 @@ def list_products(
         .options(
             selectinload(Product.images),
             selectinload(Product.categories),
+            selectinload(Product.variants),
         )
         .where(Product.is_active.is_(True))
     )
@@ -246,6 +247,7 @@ def admin_list_products(
         .options(
             selectinload(Product.images),
             selectinload(Product.categories),
+            selectinload(Product.variants),
         )
         .order_by(Product.created_at.desc())
         .offset(skip)
@@ -264,6 +266,7 @@ def get_product(
         .options(
             selectinload(Product.images),
             selectinload(Product.categories),
+            selectinload(Product.variants),
         )
         .where(Product.id == product_id)
     )
@@ -388,6 +391,51 @@ def update_product(
             exclude_id=product_id,
         )
 
+    target_category_id = None
+    if "category_ids" in changes:
+        requested_category_ids = changes["category_ids"]
+        if requested_category_ids:
+            target_category_id = requested_category_ids[0]
+    elif "category_id" in changes:
+        target_category_id = changes["category_id"]
+
+    if (
+        target_category_id is not None
+        and (product.category_id == 1) != (target_category_id == 1)
+    ):
+        has_variants = db.scalar(
+            select(ProductVariant.id)
+            .where(ProductVariant.product_id == product_id)
+            .limit(1)
+        )
+        has_inventory_history = db.scalar(
+            select(InventoryMovement.id)
+            .where(
+                (InventoryMovement.product_id == product_id)
+                | (
+                    InventoryMovement.variant_id.in_(
+                        select(ProductVariant.id).where(
+                            ProductVariant.product_id == product_id
+                        )
+                    )
+                )
+            )
+            .limit(1)
+        )
+
+        if (
+            product.stock_quantity > 0
+            or has_variants is not None
+            or has_inventory_history is not None
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Cannot change between armored and internal door stock "
+                    "models while stock, variants, or inventory history exist."
+                ),
+            )
+
     if "category_ids" in changes:
         category_ids = changes.pop("category_ids")
         if category_ids is None:
@@ -409,6 +457,22 @@ def update_product(
         product.category_id = changes["category_id"]
         product.categories = [db.get(Category, changes["category_id"])]
         changes.pop("category_id")
+
+    if (
+        product.category_id == 1
+        and "sku" in changes
+        and changes["sku"] != product.sku
+    ):
+        has_variants = db.scalar(
+            select(ProductVariant.id)
+            .where(ProductVariant.product_id == product_id)
+            .limit(1)
+        )
+        if has_variants is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Armored door SKU cannot be changed while direction variants exist.",
+            )
 
     if "brand_id" in changes:
         validate_brand(db, changes["brand_id"])

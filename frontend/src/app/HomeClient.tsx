@@ -25,6 +25,7 @@ export type Product = {
   price: number;
   compare_at_price?: number | null;
   stock_quantity: number;
+  total_stock_quantity: number;
   image_url?: string | null;
   is_active: boolean;
   category_ids?: number[];
@@ -70,20 +71,17 @@ function money(amount: number) {
 export default function Home({
   initialProducts,
   initialCategories,
-  initialVariantStock,
   initialError,
   initialRetryable,
 }: {
   initialProducts: Product[];
   initialCategories: Category[];
-  initialVariantStock: Record<number, number>;
   initialError: string;
   initialRetryable: boolean;
 }) {
   const { notify } = useFeedback();
   const router = useRouter();
   const [products, setProducts] = useState(initialProducts);
-  const variantStock = initialVariantStock;
   const categories = initialCategories;
   const [hasMore, setHasMore] = useState(initialProducts.length === 8);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -596,19 +594,13 @@ export default function Home({
                   </p>
 
                   <p className={`mt-2 text-xs font-bold ${
-                    (product.stock_quantity > 0
-                      ? product.stock_quantity
-                      : variantStock[product.id] ?? 0) > 0
+                    product.total_stock_quantity > 0
                       ? "text-[#874d39] dark:text-[#c4a16c]"
                       : "text-[#a64f35] dark:text-[#d98b70]"
                   }`}>
-                    {product.stock_quantity > 0
-                      ? `المتاح: ${product.stock_quantity} قطع`
-                      : product.id in variantStock
-                        ? variantStock[product.id] > 0
-                          ? `المتاح: ${variantStock[product.id]} قطع`
-                          : "نفد المخزون"
-                        : "تعذر تحديد المخزون"}
+                    {product.total_stock_quantity > 0
+                      ? `المتاح: ${product.total_stock_quantity} قطع`
+                      : "نفد المخزون"}
                   </p>
 
                   <button
@@ -715,7 +707,7 @@ export default function Home({
                             <span className="block font-bold">الاتجاه: {direction}</span>
                             <span className="mt-1 block text-xs text-muted">
                               {available
-                                ? `المتاح: ${variant!.stock_quantity}`
+                                ? "متاح"
                                 : "غير متاح حاليًا"}
                             </span>
                           </span>
@@ -755,7 +747,7 @@ export default function Home({
                           </span>
                           <span className="mt-1 block text-xs text-muted">
                             {variant.stock_quantity > 0
-                              ? `المتاح: ${variant.stock_quantity}`
+                              ? "متاح"
                               : "غير متاح حاليًا"}
                           </span>
                         </span>
