@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { getAccessToken, logout } from "@/lib/auth";
+import { ensureValidSession, logout } from "@/lib/auth";
 import { useSitePreferences } from "@/components/SitePreferences";
 
 type SiteHeaderProps = {
@@ -25,20 +25,33 @@ export default function SiteHeader({ cartCount, onLogout }: SiteHeaderProps) {
   const categoriesHref = pathname === "/" ? "#categories" : "/#categories";
 
   useEffect(() => {
-    function syncAuthState() {
-      const token = getAccessToken();
-      setIsLoggedIn(Boolean(token));
-      setIsAdmin(
-        Boolean(token) &&
-        sessionStorage.getItem("ebaiddor_is_admin") === "1"
-      );
+    let active = true;
+
+    async function syncAuthState() {
+      const token = await ensureValidSession();
+      if (!active) return;
+
+      const hasToken = Boolean(token);
+      const admin = sessionStorage.getItem("ebaiddor_is_admin") === "1";
+
+      setIsLoggedIn(hasToken);
+      setIsAdmin(hasToken && admin);
     }
 
-    syncAuthState();
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        void syncAuthState();
+      }
+    }
+
+    void syncAuthState();
     window.addEventListener("ebaiddor-auth-state-change", syncAuthState);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
+      active = false;
       window.removeEventListener("ebaiddor-auth-state-change", syncAuthState);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, []);
 

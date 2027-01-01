@@ -14,6 +14,103 @@ export function getAccessToken() {
   return localStorage.getItem(ACCESS_KEY);
 }
 
+let refreshPromise: Promise<string | null> | null = null;
+
+export async function refreshAccessToken(): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    const refreshToken = localStorage.getItem(REFRESH_KEY);
+    if (!refreshToken) {
+      clearTokens();
+      return null;
+    }
+
+    try {
+      const response = await fetch("/backend-api/auth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        cache: "no-store",
+      });
+
+      if (response.status === 401 || response.status === 403) {
+        clearTokens();
+        return null;
+      }
+
+      if (!response.ok) return null;
+
+      const tokens = await response.json() as AuthTokens;
+      if (!tokens.access_token || !tokens.refresh_token || !tokens.expires_in) {
+        return null;
+      }
+
+      saveTokens(tokens);
+
+      if (
+        typeof window !== "undefined" &&
+        sessionStorage.getItem("ebaiddor_is_admin") === "1"
+      ) {
+        try {
+          const adminSessionResponse = await fetch("/api/admin-session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              access_token: tokens.access_token,
+              expires_in: tokens.expires_in,
+            }),
+            cache: "no-store",
+          });
+
+          if (!adminSessionResponse.ok) {
+            sessionStorage.removeItem("ebaiddor_is_admin");
+          }
+        } catch {
+          sessionStorage.removeItem("ebaiddor_is_admin");
+          // Keep the refreshed customer tokens if the admin cookie cannot be updated.
+        }
+      }
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("ebaiddor-auth-state-change"));
+      }
+
+      return tokens.access_token;
+    } catch {
+      return null;
+    }
+  })();
+
+  try {
+    return await refreshPromise;
+  } finally {
+    refreshPromise = null;
+  }
+}
+
+export async function ensureValidSession(): Promise<string | null> {
+  const token = getAccessToken();
+  if (!token) return null;
+
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return await refreshAccessToken();
+
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")));
+    const expiresAt = Number(payload.exp);
+
+    if (!Number.isFinite(expiresAt) || expiresAt * 1000 <= Date.now() + 60_000) {
+      return await refreshAccessToken();
+    }
+
+    return token;
+  } catch {
+    return await refreshAccessToken();
+  }
+}
+
 export function saveTokens(tokens: AuthTokens) {
   localStorage.setItem(ACCESS_KEY, tokens.access_token);
   localStorage.setItem(REFRESH_KEY, tokens.refresh_token);
