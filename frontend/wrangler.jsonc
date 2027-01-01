@@ -27,5 +27,11 @@
   "vars": {
     "BACKEND_URL": "https://ebaiddor-worker.ebaiddoor.workers.dev",
     "SITE_URL": "https://frontend.ebaiddoor.workers.dev"
-  }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "SITEMAP_CACHE",
+      "id": "cf4c7fb5f2e34b1e974a00866a31b005"
+    }
+  ]
 }
