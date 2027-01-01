@@ -87,7 +87,7 @@ def cart_item_response(item: CartItem, variant: ProductVariant | None, product: 
 
     return {
         "id": item.id,
-        "product_id": item.product_id,
+        "product_id": product.id,
         "variant_id": item.variant_id,
         "quantity": item.quantity,
         "product_name": product.name,
