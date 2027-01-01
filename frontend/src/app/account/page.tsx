@@ -374,7 +374,7 @@ export default function AccountPage() {
                   <p className="mt-1 text-sm text-muted">تابع حالة طلباتك وتفاصيل كل طلب.</p>
                 </div>
                 <Link
-                  href="/products"
+                  href="/#products"
                   className="rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[var(--primary-hover)]"
                 >
                   مواصلة التسوق
@@ -385,7 +385,7 @@ export default function AccountPage() {
                 <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
                   <p className="text-lg font-bold">لا توجد طلبات حتى الآن</p>
                   <p className="mt-2 text-sm text-muted">ستظهر طلباتك هنا بعد إتمام أول عملية شراء.</p>
-                  <Link href="/products" className="mt-5 inline-block font-bold text-[var(--accent)]">
+                  <Link href="/#products" className="mt-5 inline-block font-bold text-[var(--accent)]">
                     اكتشف المنتجات
                   </Link>
                 </div>
