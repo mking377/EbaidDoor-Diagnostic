@@ -13,6 +13,7 @@ from app.schemas import (
     ProductResponse,
     ProductVariantResponse,
     DirectionalStockAllocation,
+    DirectionalStockAdjustment,
 )
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
@@ -245,6 +246,144 @@ def allocate_directional_stock(
         db.rollback()
         raise
 
+
+
+@router.post("/products/{product_id}/set-direction-stocks")
+def adjust_directional_stock(
+    product_id: int,
+    data: DirectionalStockAdjustment,
+    db: Session = Depends(get_db),
+    admin: AuthenticatedUser = Depends(require_admin),
+):
+    deltas = {"يمين": data.right_delta, "شمال": data.left_delta}
+
+    try:
+        product = db.scalar(
+            select(Product).where(Product.id == product_id).with_for_update()
+        )
+        if product is None:
+            raise HTTPException(status_code=404, detail="Product not found")
+        if product.category_id != 1:
+            raise HTTPException(status_code=409, detail="Armored doors only")
+
+        variants = db.scalars(
+            select(ProductVariant)
+            .where(
+                ProductVariant.product_id == product_id,
+                ProductVariant.is_active.is_(True),
+            )
+            .with_for_update()
+        ).all()
+
+        directions = {}
+        for variant in variants:
+            direction = variant.attributes.get("الاتجاه")
+            expected_sku = (
+                f"{product.sku}-R" if direction == "يمين"
+                else f"{product.sku}-L" if direction == "شمال"
+                else None
+            )
+            if (
+                direction not in ("يمين", "شمال")
+                or variant.attributes != {"الاتجاه": direction}
+                or variant.sku != expected_sku
+                or direction in directions
+            ):
+                raise HTTPException(status_code=409, detail="Invalid directional variants")
+            directions[direction] = variant
+
+        if set(directions) != {"يمين", "شمال"}:
+            raise HTTPException(status_code=409, detail="Both directions are required")
+
+        references = {
+            direction: f"direction-stock:{product_id}:{data.request_id}:{variant.id}"
+            for direction, variant in directions.items()
+        }
+        existing = {}
+        for direction, reference in references.items():
+            rows = db.scalars(
+                select(InventoryMovement).where(InventoryMovement.reference == reference)
+            ).all()
+            if rows:
+                existing[direction] = rows
+
+        expected = {direction for direction, delta in deltas.items() if delta != 0}
+        if existing:
+            if set(existing) != expected or any(len(rows) != 1 for rows in existing.values()):
+                raise HTTPException(status_code=409, detail="Previous adjustment is incomplete")
+
+            for direction, rows in existing.items():
+                movement = rows[0]
+                if (
+                    movement.product_id is not None
+                    or movement.variant_id != directions[direction].id
+                    or movement.movement_type != "ADJUSTMENT"
+                    or movement.quantity != deltas[direction]
+                    or movement.reason != data.reason.strip()
+                ):
+                    raise HTTPException(status_code=409, detail="Request ID already used")
+
+            return {
+                "product_id": product_id,
+                "right_stock_quantity": directions["يمين"].stock_quantity,
+                "left_stock_quantity": directions["شمال"].stock_quantity,
+                "already_applied": True,
+            }
+
+        new_stocks = {}
+        for direction, delta in deltas.items():
+            variant = directions[direction]
+            if delta == 0:
+                new_stocks[direction] = variant.stock_quantity
+                continue
+
+            result = db.execute(
+                update(ProductVariant)
+                .where(
+                    ProductVariant.id == variant.id,
+                    ProductVariant.is_active.is_(True),
+                    ProductVariant.stock_quantity + delta >= 0,
+                )
+                .values(stock_quantity=ProductVariant.stock_quantity + delta)
+                .returning(ProductVariant.stock_quantity)
+                .execution_options(synchronize_session=False)
+            )
+            new_quantity = result.scalar_one_or_none()
+            if new_quantity is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Insufficient current stock for {direction}",
+                )
+
+            new_stocks[direction] = new_quantity
+            db.add(
+                InventoryMovement(
+                    product_id=None,
+                    variant_id=variant.id,
+                    movement_type="ADJUSTMENT",
+                    quantity=delta,
+                    previous_quantity=new_quantity - delta,
+                    new_quantity=new_quantity,
+                    reason=data.reason.strip(),
+                    reference=references[direction],
+                    created_by=admin.id,
+                )
+            )
+
+        db.commit()
+        return {
+            "product_id": product_id,
+            "right_stock_quantity": new_stocks["يمين"],
+            "left_stock_quantity": new_stocks["شمال"],
+            "already_applied": False,
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.get("/overview")

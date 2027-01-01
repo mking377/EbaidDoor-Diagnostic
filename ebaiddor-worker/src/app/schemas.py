@@ -334,6 +334,17 @@ class DirectionalStockAllocation(BaseModel):
         return self
 
 
+class DirectionalStockAdjustment(BaseModel):
+    request_id: str = Field(
+        min_length=36,
+        max_length=36,
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    )
+    right_delta: StrictInt
+    left_delta: StrictInt
+    reason: str = Field(default="Manual directional stock adjustment", min_length=3, max_length=500)
+
+
 class InventoryMovementCreate(BaseModel):
     product_id: int | None = Field(default=None, gt=0)
     variant_id: int | None = Field(default=None, gt=0)

@@ -168,6 +168,24 @@ export default function AdminProductsPage() {
     leftStock: number;
     allocateRight: number;
     allocateLeft: number;
+    baselineRight?: number;
+    baselineLeft?: number;
+  } | null>(null);
+  const directionalStockBaseline = useRef<{
+    productId: number;
+    rightStock: number;
+    leftStock: number;
+  } | null>(null);
+  const directionalStockRequest = useRef<{
+    key: string;
+    requestId: string;
+    productId: number;
+    baselineRight: number;
+    baselineLeft: number;
+    targetRight: number;
+    targetLeft: number;
+    rightDelta: number;
+    leftDelta: number;
   } | null>(null);
   const [existingImages, setExistingImages] = useState<ProductImage[]>([]);
 
@@ -226,6 +244,61 @@ export default function AdminProductsPage() {
       sessionStorage.removeItem(storageKey);
     }
   }, []);
+  useEffect(() => {
+    const storageKey = "ebaiddor:directional-stock-adjustment-pending";
+    const savedRequest = sessionStorage.getItem(storageKey);
+    if (!savedRequest) return;
+
+    try {
+      const parsed = JSON.parse(savedRequest) as Record<string, unknown>;
+      const numericFields = [
+        parsed.productId,
+        parsed.baselineRight,
+        parsed.baselineLeft,
+        parsed.targetRight,
+        parsed.targetLeft,
+        parsed.rightDelta,
+        parsed.leftDelta,
+      ];
+      if (
+        typeof parsed.key === "string" &&
+        typeof parsed.requestId === "string" &&
+        typeof parsed.productId === "number" &&
+        Number.isSafeInteger(parsed.productId) &&
+        parsed.productId > 0 &&
+        numericFields.slice(1).every(
+          (value) => typeof value === "number" && Number.isSafeInteger(value)
+        ) &&
+        (parsed.baselineRight as number) >= 0 &&
+        (parsed.baselineLeft as number) >= 0 &&
+        (parsed.targetRight as number) >= 0 &&
+        (parsed.targetLeft as number) >= 0 &&
+        (parsed.rightDelta as number) ===
+          (parsed.targetRight as number) - (parsed.baselineRight as number) &&
+        (parsed.leftDelta as number) ===
+          (parsed.targetLeft as number) - (parsed.baselineLeft as number) &&
+        ((parsed.rightDelta as number) !== 0 ||
+          (parsed.leftDelta as number) !== 0)
+      ) {
+        directionalStockRequest.current = parsed as {
+          key: string;
+          requestId: string;
+          productId: number;
+          baselineRight: number;
+          baselineLeft: number;
+          targetRight: number;
+          targetLeft: number;
+          rightDelta: number;
+          leftDelta: number;
+        };
+      } else {
+        sessionStorage.removeItem(storageKey);
+      }
+    } catch {
+      sessionStorage.removeItem(storageKey);
+    }
+  }, []);
+
   const [primaryChoice, setPrimaryChoice] = useState("");
 
   useEffect(() => {
@@ -281,6 +354,11 @@ export default function AdminProductsPage() {
     imageSelectionRequest.current += 1;
     imageProcessing.current = false;
     setEditing(null);
+    directionalStockBaseline.current = {
+      productId: 0,
+      rightStock: 0,
+      leftStock: 0,
+    };
     setForm(emptyForm);
     setSelectedImages([]);
     setImagePreviews([]);
@@ -330,6 +408,24 @@ export default function AdminProductsPage() {
       allocationRequest.current?.productId === product.id
         ? allocationRequest.current
         : null;
+    const pendingStockRequest =
+      directionalStockRequest.current?.productId === product.id
+        ? directionalStockRequest.current
+        : null;
+
+    directionalStockBaseline.current = {
+      productId: product.id,
+      rightStock:
+        pendingStockRequest?.baselineRight ??
+        pendingAllocation?.baselineRight ??
+        pendingAllocation?.rightStock ??
+        rightStock,
+      leftStock:
+        pendingStockRequest?.baselineLeft ??
+        pendingAllocation?.baselineLeft ??
+        pendingAllocation?.leftStock ??
+        leftStock,
+    };
 
     setForm({
       name: product.name,
@@ -343,8 +439,16 @@ export default function AdminProductsPage() {
       brand_id: product.brand_id ? String(product.brand_id) : "",
       image_url: product.image_url || "",
       stock_quantity: String(product.stock_quantity),
-      right_stock_quantity: String(pendingAllocation?.rightStock ?? rightStock),
-      left_stock_quantity: String(pendingAllocation?.leftStock ?? leftStock),
+      right_stock_quantity: String(
+        pendingStockRequest?.targetRight ??
+        pendingAllocation?.rightStock ??
+        rightStock
+      ),
+      left_stock_quantity: String(
+        pendingStockRequest?.targetLeft ??
+        pendingAllocation?.leftStock ??
+        leftStock
+      ),
       allocate_right_quantity: String(pendingAllocation?.allocateRight ?? 0),
       allocate_left_quantity: String(pendingAllocation?.allocateLeft ?? 0),
     });
@@ -523,6 +627,82 @@ export default function AdminProductsPage() {
             );
           }
 
+          let stockBaseline = directionalStockBaseline.current;
+          if (!stockBaseline || stockBaseline.productId === 0) {
+            stockBaseline = {
+              productId,
+              rightStock: 0,
+              leftStock: 0,
+            };
+            directionalStockBaseline.current = stockBaseline;
+          }
+          if (stockBaseline.productId !== productId) {
+            throw new Error("خط الأساس لا يطابق المنتج الجاري تعديله.");
+          }
+
+          const stockKey = JSON.stringify([
+            productId,
+            stockBaseline.rightStock,
+            stockBaseline.leftStock,
+            rightStock,
+            leftStock,
+          ]);
+          const rightDelta = rightStock - stockBaseline.rightStock;
+          const leftDelta = leftStock - stockBaseline.leftStock;
+
+          if (
+            directionalStockRequest.current &&
+            (directionalStockRequest.current.productId !== productId ||
+              directionalStockRequest.current.key !== stockKey)
+          ) {
+            throw new Error(
+              "يوجد تعديل سابق للمخزون لم يكتمل. أعد المحاولة بنفس الأرصدة أولًا."
+            );
+          }
+
+          if (rightDelta !== 0 || leftDelta !== 0) {
+            if (!directionalStockRequest.current) {
+              const pendingStockRequest = {
+                key: stockKey,
+                requestId: crypto.randomUUID(),
+                productId,
+                baselineRight: stockBaseline.rightStock,
+                baselineLeft: stockBaseline.leftStock,
+                targetRight: rightStock,
+                targetLeft: leftStock,
+                rightDelta,
+                leftDelta,
+              };
+              sessionStorage.setItem(
+                "ebaiddor:directional-stock-adjustment-pending",
+                JSON.stringify(pendingStockRequest),
+              );
+              directionalStockRequest.current = pendingStockRequest;
+            }
+
+            const pendingStockRequest = directionalStockRequest.current;
+            const stockResponse = await fetch(
+              `/backend-api/inventory/products/${productId}/set-direction-stocks`,
+              {
+                method: "POST",
+                headers: headers(),
+                body: JSON.stringify({
+                  request_id: pendingStockRequest.requestId,
+                  right_delta: pendingStockRequest.rightDelta,
+                  left_delta: pendingStockRequest.leftDelta,
+                  reason: "تعديل رصيد اتجاه الباب من إدارة المنتجات",
+                }),
+              },
+            );
+            const stockData = await stockResponse.json().catch(() => ({}));
+            if (!stockResponse.ok) {
+              throw new Error(
+                stockData.detail || "تعذر تعديل أرصدة اتجاهات الباب."
+              );
+            }
+
+          }
+
           if (allocateRight > 0 || allocateLeft > 0) {
             if (!allocationRequest.current) {
               const pendingRequest = {
@@ -533,6 +713,8 @@ export default function AdminProductsPage() {
                 leftStock,
                 allocateRight,
                 allocateLeft,
+                baselineRight: stockBaseline.rightStock,
+                baselineLeft: stockBaseline.leftStock,
               };
 
               sessionStorage.setItem(
@@ -570,15 +752,6 @@ export default function AdminProductsPage() {
             }
           }
 
-          const refreshedResponse = await fetch(
-            `/backend-api/products/${productId}/variants/admin`,
-            { headers: headers(), cache: "no-store" }
-          );
-          const refreshedVariants = await refreshedResponse.json().catch(() => []);
-          if (!refreshedResponse.ok || !Array.isArray(refreshedVariants)) {
-            throw new Error("تعذر قراءة أرصدة الاتجاهات بعد التوزيع.");
-          }
-
           const pendingAllocation = allocationRequest.current;
           const allocationBaseline =
             pendingAllocation && pendingAllocation.productId === productId
@@ -591,12 +764,8 @@ export default function AdminProductsPage() {
                 };
 
           const finalStocks = {
-            right:
-              allocationBaseline.rightStock +
-              allocationBaseline.allocateRight,
-            left:
-              allocationBaseline.leftStock +
-              allocationBaseline.allocateLeft,
+            right: allocationBaseline.rightStock + allocationBaseline.allocateRight,
+            left: allocationBaseline.leftStock + allocationBaseline.allocateLeft,
           };
 
           if (
@@ -604,27 +773,6 @@ export default function AdminProductsPage() {
             !Number.isSafeInteger(finalStocks.left)
           ) {
             throw new Error("إجمالي مخزون أحد الاتجاهين أكبر من الحد المسموح.");
-          }
-
-          for (const direction of directions) {
-            const variant = findCanonicalDirectionVariant(
-              refreshedVariants,
-              String(data.sku || form.sku).trim(),
-              direction.value
-            );
-
-            if (!variant) {
-              throw new Error(`تعذر تحديد رصيد اتجاه ${direction.value} بدقة.`);
-            }
-            const targetQuantity =
-              direction.value === "يمين" ? finalStocks.right : finalStocks.left;
-            const delta = targetQuantity - variant.stock_quantity;
-
-            await adjustInventoryStock(
-              { variant_id: variant.id },
-              delta,
-              "تعديل رصيد اتجاه الباب من إدارة المنتجات"
-            );
           }
 
           setForm((current) => ({
@@ -638,6 +786,10 @@ export default function AdminProductsPage() {
             "ebaiddor:directional-allocation-pending",
           );
           allocationRequest.current = null;
+          sessionStorage.removeItem(
+            "ebaiddor:directional-stock-adjustment-pending",
+          );
+          directionalStockRequest.current = null;
         } catch (error) {
           setEditing(productId);
           throw new Error(
