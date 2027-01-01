@@ -3,10 +3,10 @@ import json
 import secrets
 from collections import defaultdict
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -386,6 +386,137 @@ def admin_orders(
     ).all()
 
     return orders_response(db, orders)
+
+
+@router.get("/admin/dashboard")
+def admin_dashboard_stats(
+    db: Session = Depends(get_db),
+    _: AuthenticatedUser = Depends(require_admin),
+):
+    stats = db.execute(
+        select(
+            func.count(Order.id).label("total_orders"),
+            func.count(Order.id).filter(
+                Order.status == "pending"
+            ).label("pending_orders"),
+            func.coalesce(
+                func.sum(Order.total_amount).filter(
+                    Order.status != "cancelled"
+                ),
+                0,
+            ).label("total_sales"),
+        )
+    ).one()
+
+    product_stats = db.execute(
+        select(
+            func.count(Product.id).label("total_products"),
+            func.count(Product.id).filter(
+                Product.is_active.is_(True)
+            ).label("active_products"),
+        )
+    ).one()
+
+    latest_orders = db.scalars(
+        select(Order)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+        .limit(5)
+    ).all()
+
+    today = datetime.now(UTC).date()
+    start_date = today - timedelta(days=6)
+    start_datetime = datetime.combine(start_date, datetime.min.time(), UTC)
+
+    daily_stats = db.execute(
+        select(
+            func.date(Order.created_at).label("day"),
+            func.count(Order.id).label("orders_count"),
+            func.coalesce(
+                func.sum(Order.total_amount).filter(
+                    Order.status != "cancelled"
+                ),
+                0,
+            ).label("sales_total"),
+        )
+        .where(Order.created_at >= start_datetime)
+        .group_by(func.date(Order.created_at))
+        .order_by(func.date(Order.created_at))
+    ).all()
+
+    low_stock_products = db.execute(
+        select(
+            Product.id,
+            Product.name,
+            Product.sku,
+            Product.stock_quantity,
+        )
+        .where(
+            Product.is_active.is_(True),
+            Product.stock_quantity < 1,
+            ~Product.variants.any(),
+        )
+        .order_by(Product.stock_quantity.asc(), Product.id.asc())
+        .limit(5)
+    ).all()
+
+    low_stock_variants = db.execute(
+        select(
+            ProductVariant.id,
+            ProductVariant.product_id,
+            Product.name.label("product_name"),
+            ProductVariant.sku,
+            ProductVariant.attributes,
+            ProductVariant.stock_quantity,
+        )
+        .join(Product, Product.id == ProductVariant.product_id)
+        .where(
+            Product.is_active.is_(True),
+            ProductVariant.is_active.is_(True),
+            ProductVariant.stock_quantity < 1,
+        )
+        .order_by(
+            ProductVariant.stock_quantity.asc(),
+            ProductVariant.id.asc(),
+        )
+        .limit(5)
+    ).all()
+
+    return {
+        "total_orders": stats.total_orders,
+        "pending_orders": stats.pending_orders,
+        "total_sales": stats.total_sales,
+        "total_products": product_stats.total_products,
+        "active_products": product_stats.active_products,
+        "latest_orders": orders_response(db, latest_orders),
+        "daily_stats": [
+            {
+                "day": str(item.day),
+                "orders_count": item.orders_count,
+                "sales_total": item.sales_total,
+            }
+            for item in daily_stats
+        ],
+        "low_stock_products": [
+            {
+                "id": item.id,
+                "name": item.name,
+                "sku": item.sku,
+                "stock_quantity": item.stock_quantity,
+            }
+            for item in low_stock_products
+        ],
+        "low_stock_variants": [
+            {
+                "id": item.id,
+                "product_id": item.product_id,
+                "product_name": item.product_name,
+                "sku": item.sku,
+                "attributes": item.attributes,
+                "stock_quantity": item.stock_quantity,
+            }
+            for item in low_stock_variants
+        ],
+    }
 
 
 @router.get("/{order_id}", response_model=OrderResponse)
