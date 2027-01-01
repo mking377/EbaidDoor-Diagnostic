@@ -9,6 +9,7 @@ import { getAccessToken } from "@/lib/auth";
 import SiteHeader from "@/components/SiteHeader";
 import { useFeedback } from "@/components/FeedbackProvider";
 import { buildProductPath } from "@/lib/product-url";
+import ProductPrice, { getDiscountPercent } from "@/components/ProductPrice";
 
 export type Category = {
   id: number;
@@ -581,6 +582,11 @@ export default function Home({
                       ◇
                     </div>
                   )}
+                  {getDiscountPercent(product.price, product.compare_at_price) !== null && (
+                    <span className="absolute right-3 top-3 z-10 rounded-full bg-[#a64f35] px-3 py-2 text-xs font-black text-white shadow-lg">
+                      خصم {getDiscountPercent(product.price, product.compare_at_price)}%
+                    </span>
+                  )}
                   <span className="absolute bottom-3 left-3 rounded-full border border-[#c6a575]/50 bg-[#202421]/90 px-3 py-2 text-[10px] font-bold text-[#f4eee3] opacity-100 backdrop-blur sm:opacity-0 sm:transition sm:group-hover:opacity-100">عرض التفاصيل</span>
                 </Link>
 
@@ -589,9 +595,11 @@ export default function Home({
                     <Link href={buildProductPath(product, categories)} className="transition-colors hover:text-primary">{product.name}</Link>
                   </h3>
 
-                  <p className="mt-2 text-base font-black text-[#874d39] dark:text-[#c4a16c]">
-                    {money(product.price)}
-                  </p>
+                  <ProductPrice
+                    price={product.price}
+                    compareAtPrice={product.compare_at_price}
+                    formatMoney={money}
+                  />
 
                   <p className={`mt-2 text-xs font-bold ${
                     product.total_stock_quantity > 0

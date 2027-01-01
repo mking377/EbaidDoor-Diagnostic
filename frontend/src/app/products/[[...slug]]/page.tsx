@@ -318,10 +318,35 @@ async function ProductDetailsRoute({
   const safeVariants = Array.isArray(variants) ? variants : [];
   const productSchema = buildProductSchema(product, safeVariants);
 
+  let categories: Category[] = [];
+  let relatedProducts: Product[] = [];
+
+  try {
+    const [loadedCategories, relatedResponse] = await Promise.all([
+      getCategories(),
+      fetch(
+        `${backend}/products?category_id=${product.category_id}&limit=9`,
+        { cache: "no-store" },
+      ),
+    ]);
+
+    categories = loadedCategories;
+
+    if (relatedResponse.ok) {
+      const relatedData: unknown = await relatedResponse.json();
+      if (Array.isArray(relatedData)) {
+        relatedProducts = (relatedData as Product[])
+          .filter((item) => item.is_active && item.id !== product.id)
+          .slice(0, 8);
+      }
+    }
+  } catch {
+    relatedProducts = [];
+  }
+
   let breadcrumbSchema: ReturnType<typeof buildBreadcrumbSchema> = null;
-  if (product.is_active) {
+  if (product.is_active && categories.length > 0) {
     try {
-      const categories = await getCategories();
       breadcrumbSchema = buildBreadcrumbSchema(product, categories);
     } catch {
       breadcrumbSchema = null;
@@ -350,6 +375,8 @@ async function ProductDetailsRoute({
         initialProduct={product}
         initialVariants={safeVariants}
         requestedSlug={slug}
+        initialRelatedProducts={relatedProducts}
+        categories={categories}
       />
     </>
   );

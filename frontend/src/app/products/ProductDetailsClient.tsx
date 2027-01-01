@@ -9,6 +9,7 @@ import SiteHeader from "@/components/SiteHeader";
 import { useFeedback } from "@/components/FeedbackProvider";
 import { fetchAccountCartLines } from "@/lib/account-cart";
 import { buildProductPath } from "@/lib/product-url";
+import ProductPrice, { getDiscountPercent } from "@/components/ProductPrice";
 import {
   loadGuestCart,
   saveGuestCart,
@@ -36,6 +37,12 @@ type Product = {
   image_url?: string | null;
   images?: ProductImage[];
   is_active: boolean;
+};
+
+type RelatedCategory = {
+  id: number;
+  name: string;
+  parent_id: number | null;
 };
 
 type ProductVariant = {
@@ -101,10 +108,14 @@ export default function ProductDetailsClient({
   initialProduct,
   initialVariants,
   requestedSlug,
+  initialRelatedProducts,
+  categories,
 }: {
   initialProduct: Product;
   initialVariants: ProductVariant[];
   requestedSlug: string[];
+  initialRelatedProducts: Product[];
+  categories: RelatedCategory[];
 }) {
   const router = useRouter();
   const { notify } = useFeedback();
@@ -248,6 +259,16 @@ useEffect(() => {
   const currentPrice =
     selectedVariant?.price_override ?? product?.price ?? 0;
 
+  const hasVariantSpecificPrice =
+    selectedVariant?.price_override != null &&
+    selectedVariant.price_override !== product?.price;
+
+  const compareAtPrice = hasVariantSpecificPrice
+    ? null
+    : product?.compare_at_price;
+
+  const discountPercent = getDiscountPercent(currentPrice, compareAtPrice);
+
   async function addToCart() {
     if (!product || availableStock < 1 || (isArmoredDoor && !selectedVariant)) return;
 
@@ -386,6 +407,12 @@ useEffect(() => {
                     />
                   </button>
 
+                  {discountPercent !== null && (
+                    <span className="absolute right-4 top-4 z-30 rounded-full bg-[#a64f35] px-4 py-2 text-sm font-black text-white shadow-xl">
+                      خصم {discountPercent}%
+                    </span>
+                  )}
+
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-center justify-between bg-gradient-to-t from-black/45 to-transparent px-5 pb-5 pt-14 text-xs font-bold text-white">
                     <span>عرض فاخر بتفاصيل المنتج</span>
                     <span>{selectedImage + 1} / {gallery.length}</span>
@@ -461,14 +488,12 @@ useEffect(() => {
               {product.name}
             </h1>
 
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <p className="text-3xl font-black tracking-tight text-primary transition-all duration-300">{money(currentPrice)}</p>
-              {product.compare_at_price && product.compare_at_price > currentPrice && (
-                <p className="text-base text-muted line-through">
-                  {money(product.compare_at_price)}
-                </p>
-              )}
-            </div>
+            <ProductPrice
+              price={currentPrice}
+              compareAtPrice={compareAtPrice}
+              formatMoney={money}
+              priceClassName="text-3xl font-black tracking-tight text-primary transition-all duration-300"
+            />
 
             <div className="my-7 h-px bg-[var(--border)]" />
 
@@ -593,6 +618,71 @@ useEffect(() => {
             </Link>
           </section>
         </div>
+
+      {initialRelatedProducts.length > 0 && (
+        <section className="mt-12 border-t border-[var(--border)] pt-9">
+          <div className="mb-6 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold tracking-widest text-primary">EBAIDDOOR COLLECTION</p>
+              <h2 className="mt-2 text-2xl font-black">منتجات ذات صلة</h2>
+              <p className="mt-1 text-sm text-muted">اكتشف منتجات أخرى من نفس التصنيف.</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
+            {initialRelatedProducts.map((relatedProduct) => {
+              const photo = imageSource(relatedProduct.image_url);
+
+              return (
+                <article
+                  key={relatedProduct.id}
+                  className="group overflow-hidden rounded-[1.35rem] border border-[var(--border)] bg-[var(--surface)] shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#b08a58]/70 hover:shadow-xl"
+                >
+                  <Link
+                    href={buildProductPath({ ...relatedProduct, category_id: relatedProduct.category_id ?? null }, categories)}
+                    aria-label={`عرض ${relatedProduct.name}`}
+                    className="relative block aspect-square overflow-hidden bg-[#e5dfd3] dark:bg-[#303632]"
+                  >
+                    {photo ? (
+                      <Image
+                        src={photo}
+                        alt={relatedProduct.name}
+                        fill
+                        unoptimized
+                        sizes="(max-width: 640px) 50vw, 25vw"
+                        className="object-contain p-3 transition-transform duration-700 group-hover:scale-105 sm:p-4"
+                      />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-5xl text-[#a98759]">◇</div>
+                    )}
+                    {getDiscountPercent(relatedProduct.price, relatedProduct.compare_at_price) !== null && (
+                      <span className="absolute right-3 top-3 z-10 rounded-full bg-[#a64f35] px-3 py-2 text-[10px] font-black text-white shadow-lg">
+                        خصم {getDiscountPercent(relatedProduct.price, relatedProduct.compare_at_price)}%
+                      </span>
+                    )}
+                  </Link>
+
+                  <div className="border-t border-[var(--border)] p-3 sm:p-4">
+                    <h3 className="line-clamp-2 min-h-12 text-sm font-bold leading-7">
+                      <Link
+                        href={buildProductPath({ ...relatedProduct, category_id: relatedProduct.category_id ?? null }, categories)}
+                        className="transition-colors hover:text-primary"
+                      >
+                        {relatedProduct.name}
+                      </Link>
+                    </h3>
+                    <ProductPrice
+                      price={relatedProduct.price}
+                      compareAtPrice={relatedProduct.compare_at_price}
+                      formatMoney={money}
+                    />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
       </div>
 
       {lightbox && gallery.length > 0 && (
